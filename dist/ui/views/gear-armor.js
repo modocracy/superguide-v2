@@ -4,7 +4,7 @@
 import { armors, armorPassives, armorWeights } from '../../data/armor.js';
 import { armorImages } from '../../data/armor-images.js';
 import { passiveGameIcons } from '../../data/game-ui-icons.js';
-import { warbonds } from '../../data/warbonds.js';
+import { warbonds } from '../../data/warbond-list.js';
 import { num } from '../../core/explain.js';
 import { helldiverStats } from '../../data/game-catalog.js';
 import { search, personalNames, collabKeywords } from '../../core/search.js';

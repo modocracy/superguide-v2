@@ -1,11 +1,21 @@
 # 인수인계 (현재 상황판)
 
-- 마지막 갱신은 2026-12-12, Claude 담당(fork `invakoYuSeong/superguide-v2`의 12-12 묶음 PR).
-- `master`는 PR #28(12-11 묶음) 위에 이 PR이 올라가는 상태다. 병합하면 바로 배포된다.
+- 2026-12-12 · Codex. PR #29 병합본(`9f62157`)에 채권·검색 성능 개선(`dbc20af`)을 추가했다. 사용자 요청에 따라 `codex/warbond-search-performance`에서 `master`로 PR을 올려 병합한다. 배포 결과는 GitHub Actions의 Deploy GitHub Pages에서 확인한다.
+
+## 끝난 일
+
+- 전쟁 채권 첫 화면과 장비·슈퍼 스토어의 채권 링크는 카드 자료만 읽는다. 상세 보드와 영어 타일 이름은 상세 창을 준비할 때 함께 받는다. 같은 등급에서 상세를 열거나 항목을 바꿔도 목록을 다시 그리지 않는다.
+- 통합 검색은 두 언어 모두 전체 사전과 각 탭의 상세 자료 없이 열린다. 이름 우선, 결과가 없을 때만 본문, 즉시 입력, 그룹별 순서와 개수 제한을 유지했다. 계산 방식 창도 영어 사전 전체를 읽지 않는다.
+- Node에서 채권 첫 화면 모듈과 검색창을 비교했다. 압축 전 채권 모듈은 한국어 243→54 KB, 영어 255→66 KB, 이어서 검색창을 열 때 추가되는 모듈은 한국어 547→314 KB, 영어 1,960→314 KB다. 실제 접속 시간은 재지 않았다.
+- `npm.cmd run check`, 무기 DB 검사, `version-assets.mjs --dry-run` 통과. 두 언어에서 배너·목록·28개 상세 출력, 검색 항목 1,422개와 본문 298개가 이전과 일치했다. 브라우저에서 영어 채권 상세와 뒤로가기, 양쪽 언어 본문 검색, 한국어 전단기 상세 이동을 확인했다.
+- 작업 시작 때 칭호 SVG 18개가 수정으로 표시됐으나 내용은 HEAD와 바이트 단위로 같았다. 사용자 확인 후 파일은 그대로 두었다.
+
+## 자료 갱신
+
+- 채권을 바꾸면 `node scripts/build-warbonds.mjs`로 상세·출처·카드(`dist/data/warbond-list.js`)를 함께 만든다. 검색에 쓰는 자료나 아이콘 경로, 영어 번역이 바뀌면 `node scripts/build-search-data.mjs`로 `search-data.js`, `search-more.js`, `search-more-en.js`를 갱신한다. 본문은 현재 언어 파일 하나만 받는다.
 - 게임 데이터 시트(`db/source/game_sheets/`, 게임 8.0.0: `weapons.json`만 빌드 27243501, 나머지는 26926980(값은 같고 빌드 번호만 다름), 안내 `db/GAME_DATA.md`)는 HD2 분석 프로젝트가 만들고 이 저장소가 가져온다: `node scripts/tools/import-game-sheets.mjs <게임시트 폴더>`(시트 하나만이면 `--only hf_catalog.json`처럼) → `node scripts/tools/compare-game-sheets.mjs`(차이는 `diff.md`). 위키와 다른 값은 사용자 확인 뒤 한 항목씩 게임 값으로 바꾼다. 시트마다 빌드가 다르면 전체 가져오기가 멈추므로 바뀐 시트만 `--only`로 가져온다.
 - 3D 모델·부위 모양을 다시 가져올 때 순서(빠뜨리면 검사 실패): 가져오기 → `python scripts/tools/models-to-webp.py`(Pillow 필요) → `node scripts/build-blast-zones.mjs` → `node scripts/build-game-catalog.mjs`. 가져오기는 시트를 모두 복사하므로 바꾸기로 한 것만 남긴다. 효과 조각 이름이 바뀌어 `test-enemy-masks.mjs`가 실패하면 모델을 확인한 뒤 `node scripts/test-enemy-masks.mjs --update`.
 - 2D 그림: `python scripts/tools/enemy-render-portraits.py <2D_그림 폴더>`, `python scripts/tools/structure-renders.py <2D_그림 폴더>`, `python scripts/tools/hazard-renders.py <2D_그림 폴더>`. 이 스크립트들은 대상 전부를 다시 만드므로, 요청받은 것만 남기고 나머지는 되돌린다.
-- **통합 검색 자료**: 무기·방어구·채권·슈퍼 스토어·적·시설·팩션 자료가 바뀌면 `node scripts/build-search-data.mjs`를 돌린다(`dist/data/search-data.js`, `search-more.js`). 안 돌리면 `npm run check`의 검색 자료 검사가 실패한다.
 - 부위 마스크 그림(`dist/assets/enemy-masks/`, `db/source/enemy_masks/`)은 저장소 밖 도구로 만든 한 번용 그림이다. 목록은 `node scripts/build-enemy-masks.mjs`가 만든다.
 - **전초기지 지도**(`dist/assets/outposts/`, `dist/data/outposts.js`)는 HD2 프로젝트가 게임 레벨 파일로 그린 범례 없는 전술 지도와 범례 자료를 `python scripts/tools/outpost-maps.py <사이트용/전초기지 폴더>`로 줄이고 다듬어 만든다(빈 여백 자르기, 카드용 남동쪽 그림, 목표 시설 표지 `marker-*.png`). 게임 패치로 레벨이 바뀌면 다시 만든다.
 - **무기 그림**: 주무기·보조무기·투척무기·전단기는 게임 모델 그림(`python scripts/tools/weapon-game-renders.py [--only id,id] <그림 폴더>`, 기록에 `"game": true`). 위키 그림으로 남길 무기는 `WIKI_FOR_NOW`(지금 비어 있음).
@@ -17,17 +27,11 @@
 - **한 발에 실린 두 번째 직격**(`dist/core/combat.js` `extraDirect`): 전단기 급속 방열판 1발(과열까지 비춘 광선 + 과열 폭발)처럼 관통이 다른 직격 두 개를 한 발로 셀 때 쓴다. 이 칸이 있으면 `routeSignature`와 폭발 위치 계산에도 들어간다.
 - **위키 문서가 없는 스트라타젬**: 데이터에 `gameOnly: true`(버저드 6종)면 통계를 게임 시트에서만 만들고(`scripts/stratagem-stats-parse.mjs` `gameOnlyStats`) 위키 링크를 달지 않는다. 위키 문서가 생기면 표시를 빼고 `fetch-stratagem-stats.mjs`로 받는다.
 
-## 끝난 일 (12-12 묶음 PR, 자세한 내용은 커밋 메시지와 PR 설명)
-
-- 장비: 전단기 '표준·고용량 방열판' | '급속 방열판' 탭과 부착물 표, 사이·사이스 방열판별 과열까지·예비 탄창, 트라이던트·멜타건 반동 시뮬레이션, 크리스나이프 피해, 예열·라스건 과열 같은 게임 시트 수치, 에너지 무기 과열·재장전 칸 정리, 스토커 게임 그림.
-- 적 대응: 전단기를 급속 방열판 '발' 단위로 계산(광선 + 과열 폭발), 크리스나이프 계산, 휴대폰 폭에서 페이지가 넓어지던 것 수정.
-- 스트라타젬: 레이저 캐넌 사거리 칸, 레이저 센트리 빔 길이·과열까지 중복 칸 정리.
-
 ## 남은 일
 
 - **게임 8.0.0 콘텐츠의 빈 값**: 위키 문서가 채워지면(사막 군단병은 12-15 출시 뒤) 다시 받는다. 사막 군단병 채권의 칸 배치·메달(이 문서는 출시 전이라 위키 `Category:Warbonds`에 없어 `fetch-warbonds.mjs`가 받지 못한다. 문서 하나만 받아 넣어야 한다), 방어막 파쇄기 재장전 시간(게임 시트 칸이 비어 있음), 방어막 파쇄기·암석 연소기 위키 통계표, 버저드 위키 문서(생기면 `gameOnly` 해제), 사막 군단병의 FRV·탱크 패턴과 칭호의 한국어 이름.
 - **부위 마스크 칠**: 89개 적 모델 중 13개가 마스크다. 나머지는 모델 조각 방식으로 칠한다.
-- **성능 최적화 후속(PR #19 때부터)**: `content-visibility` 스크롤 점프는 실제 브라우저에서 미확인. 영어 사전 슬라이스는 손으로 고른 목록이라 다른 화면에도 빠진 번역이 있을 수 있다. 통합 검색은 영어에서 사전 전체를 받는다.
+- **성능 최적화 후속(PR #19 때부터)**: `content-visibility` 스크롤 점프는 실제 브라우저에서 미확인. 영어 사전 슬라이스는 손으로 고른 목록이라 다른 화면에도 빠진 번역이 있을 수 있다. 실제 휴대폰의 저속 연결에서는 이번 변경을 측정하지 않았다.
 - **용량**: 12-10 묶음으로 그림·모델 약 7 MB, 12-11 묶음으로 약 0.5 MB가 늘었다(12-12 묶음은 거의 없음). 그림·모델은 처음 열 때만 받는다.
 - 럽처 워리어의 증원 호출: 위키에 근거가 없어 넣지 않았다. 게임에서 확인되면 넣는다.
 - 지옥폭탄을 부를 수 있는 목표까지의 거리: 위키·게임 자료에서 찾지 못했다.

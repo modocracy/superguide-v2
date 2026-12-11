@@ -1,11 +1,12 @@
-// Writes dist/data/search-data.js, the global search's slim data (scripts/search-data.mjs).
-// Usage: node scripts/build-search-data.mjs (after any change to the weapon, armor, warbond or superstore data)
+// Run after changing searchable data, icon paths or English translations.
 import { writeFile } from 'node:fs/promises';
 import { searchDataSource, searchMoreSource } from './search-data.mjs';
 
-const text = searchDataSource();
-await writeFile(new URL('../dist/data/search-data.js', import.meta.url), text, 'utf8');
-console.log(`search-data.js: ${Math.round(text.length / 1024)} KB`);
-const more = searchMoreSource();
-await writeFile(new URL('../dist/data/search-more.js', import.meta.url), more, 'utf8');
-console.log(`search-more.js: ${Math.round(Buffer.byteLength(more) / 1024)} KB`);
+for (const [name, text] of [
+  ['search-data.js', searchDataSource()],
+  ['search-more.js', searchMoreSource()],
+  ['search-more-en.js', searchMoreSource('en')],
+]) {
+  await writeFile(new URL(`../dist/data/${name}`, import.meta.url), text, 'utf8');
+  console.log(`${name}: ${Math.round(Buffer.byteLength(text) / 1024)} KiB`);
+}

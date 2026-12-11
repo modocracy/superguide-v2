@@ -3,7 +3,7 @@
 // Loaded on demand by gear.js.
 import { boosters } from '../../data/boosters.js';
 import { boosterGameIcons } from '../../data/game-ui-icons.js';
-import { warbonds } from '../../data/warbonds.js';
+import { warbonds } from '../../data/warbond-list.js';
 import { html, render, $, external } from '../dom.js';
 import { L, lang } from '../../core/i18n.js';
 

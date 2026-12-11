@@ -190,6 +190,7 @@ const first = await generate(), second = await generate();
 const onDisk = await readFile(new URL('dist/data/warbonds.js', root), 'utf8');
 ok(first.text === second.text, 'build is deterministic');
 ok(first.text === onDisk, 'dist/data/warbonds.js is up to date (run node scripts/build-warbonds.mjs)');
+ok(first.listText === await readFile(new URL('dist/data/warbond-list.js', root), 'utf8'), 'warbond-list.js is up to date (run node scripts/build-warbonds.mjs)');
 ok(!onDisk.includes('\r'), 'LF line endings');
 const reversed = { ...snapshot, pages: Object.fromEntries(Object.entries(snapshot.pages).reverse()) };
 eq(buildWarbonds(reversed, korean).warbonds.map(w => w.id), warbonds.map(w => w.id), 'snapshot order does not matter');

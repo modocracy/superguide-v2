@@ -5,7 +5,7 @@
 // in warbond-sheet.js and is loaded on demand when a warbond card is hovered or opened.
 import { currencyIcons } from '../../data/currency-icons.js';
 import { storeTabs, markTile } from '../store-tabs.js';
-import { warbonds, warbondTiers, warbondDiscrepancies, latestWarbondId } from '../../data/warbonds.js';
+import { warbonds, warbondTiers, latestWarbondId } from '../../data/warbond-list.js';
 import { warbondImages } from '../../data/warbond-images.js';
 import { warbondBannerImages } from '../../data/warbond-banner-images.js';
 import { formatRoute } from '../../core/route.js';
@@ -22,7 +22,11 @@ const byId = new Map(warbonds.map(item => [item.id, item]));
 
 export function preloadWarbondSheet() {
   if (sheetMod) return Promise.resolve(sheetMod);
-  return sheetPromise ||= import('./warbond-sheet.js').then(mod => (sheetMod = mod), err => { sheetPromise = null; throw err; });
+  // A warmed sheet can render synchronously on click, so its tile translations must be ready too.
+  return sheetPromise ||= Promise.all([
+    import('./warbond-sheet.js'),
+    lang === 'en' ? import('../../i18n/en-loader.js').then(m => m.loadEnglishFor('warbond-sheet')) : null,
+  ]).then(([mod]) => (sheetMod = mod), err => { sheetPromise = null; throw err; });
 }
 
 const unconfirmedText = () => L('미확인', 'Unconfirmed');
@@ -38,7 +42,7 @@ function cover(warbond, className = 'wb-cover') {
 
 // Card in the game's style: full-bleed cover, tier and release date, three stats, then contents.
 function card(warbond) {
-  const unsure = warbondDiscrepancies.some(d => d.warbondId === warbond.id);
+  const { unsure } = warbond;
   const contents = [
     warbond.counts.weapons ? L(`무기 ${warbond.counts.weapons}`, `${warbond.counts.weapons} ${plural(warbond.counts.weapons, 'weapon')}`) : '',
     warbond.counts.stratagems ? L(`스트라타젬 ${warbond.counts.stratagems}`, `${warbond.counts.stratagems} ${plural(warbond.counts.stratagems, 'stratagem')}`) : '',
@@ -51,7 +55,7 @@ function card(warbond) {
       <dl class="wb-facts">
         <div><dt>${L('가격', 'Price')}</dt><dd>${sc(warbond.price)}</dd></div>
         <div><dt>${L('전체 메달', 'All items')}</dt><dd>${warbond.totalCost != null ? count(warbond.totalCost) : unconfirmedText()}</dd></div>
-        <div><dt>${L('구성', 'Contents')}</dt><dd>${warbond.pages.length}<small>P</small> ${warbond.itemCount}<small>${L('개', '')}</small></dd></div>
+        <div><dt>${L('구성', 'Contents')}</dt><dd>${warbond.pageCount}<small>P</small> ${warbond.itemCount}<small>${L('개', '')}</small></dd></div>
       </dl>
       ${contents || unsure ? html`<p class="wb-card-foot">${contents}${unsure ? badge(L('일부 미확인', 'Some unconfirmed'), 'unknown') : ''}</p>` : ''}
     </div>
@@ -123,7 +127,7 @@ function closeWarbond() {
 }
 
 function renderDetailSheet(id, mod) {
-  const warbond = byId.get(id);
+  const warbond = mod.warbondById(id);
   if (!warbond) return;
   ctx.openSheet(html`<div class="wb-workspace">
     <section class="wb-item-pane" tabindex="-1" aria-label="${L('항목 상세', 'Item details')}" hidden></section>
@@ -157,10 +161,7 @@ async function openDetailAsync(id, route, gen) {
     onClose: () => { if (state.detail === id) closeWarbond(); },
   });
   try {
-    const [mod] = await Promise.all([
-      preloadWarbondSheet(),
-      lang === 'en' ? import('../../i18n/en-loader.js').then(m => m.loadEnglishFor('warbond-sheet')) : null,
-    ]);
+    const mod = await preloadWarbondSheet();
     if (gen !== detailGen || state.detail !== id || ctx.route.view !== 'warbonds') return;
     renderDetailSheet(id, mod);
     applyDetailRoute(id, ctx.route, mod);
@@ -243,7 +244,7 @@ function onSheetClick(event) {
 // --- View lifecycle -------------------------------------------------------------------
 export function mount(container, context) {
   root = container; ctx = context;
-  state.detail = null; state.item = null; state.mode = ''; state.bondScroll = 0; ++itemRender; ++detailGen;
+  state.tier = null; state.detail = null; state.item = null; state.mode = ''; state.bondScroll = 0; ++itemRender; ++detailGen;
   const items = warbonds.reduce((sum, item) => sum + item.itemCount, 0);
   const superCredits = warbonds.reduce((sum, item) => sum + (item.price ?? 0), 0);
   const medalTotal = warbonds.reduce((sum, item) => sum + (item.totalCost ?? 0), 0);
@@ -252,7 +253,7 @@ export function mount(container, context) {
       <dl class="tally">
         <div><dt>Warbonds</dt><dd>${warbonds.length}</dd></div>
         <div><dt>Items</dt><dd>${count(items)}</dd></div>
-        <div><dt>Pages</dt><dd>${warbonds.reduce((sum, item) => sum + item.pages.length, 0)}</dd></div>
+        <div><dt>Pages</dt><dd>${warbonds.reduce((sum, item) => sum + item.pageCount, 0)}</dd></div>
         <div title="${L('모든 전쟁 채권 가격의 합', 'All warbond prices added up')}"><dt>Super Credits</dt><dd><img class="tally-icon" src="${currencyIcons['super-credit'].src}" alt="">${count(superCredits)}</dd></div>
         <div title="${L('모든 항목을 사는 데 드는 메달의 합', 'Medals to buy every item, added up')}"><dt>Medals</dt><dd><img class="tally-icon" src="${currencyIcons.medal.src}" alt="">${count(medalTotal)}</dd></div>
       </dl></div>
@@ -288,8 +289,8 @@ export function mount(container, context) {
 }
 
 export function update(route) {
-  state.tier = warbondTiers.some(tier => tier.id === route.query.t) ? route.query.t : '';
-  renderList();
+  const tier = warbondTiers.some(t => t.id === route.query.t) ? route.query.t : '';
+  if (state.tier !== tier) { state.tier = tier; renderList(); }
   const id = byId.has(route.id) ? route.id : null;
   if (id && id !== state.detail) {
     state.detail = id; state.item = null; state.mode = ''; state.bondScroll = 0; ++itemRender;
