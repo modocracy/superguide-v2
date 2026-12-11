@@ -13,6 +13,7 @@ import { html, raw, badge, external, icon } from '../dom.js';
 import { L, T, lang, locale } from '../../core/i18n.js';
 
 const byId = new Map(warbonds.map(item => [item.id, item]));
+export const warbondById = id => byId.get(id);
 const weaponById = new Map(personalWeapons.map(item => [item.id, item]));
 // Armor tiles carry no ref (the armor list is built from the warbonds, not the other way
 // round), so they are matched by warbond and official name. Some tiles add " Armor".

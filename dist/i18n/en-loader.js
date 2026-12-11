@@ -28,7 +28,7 @@ const addArea = async (mod, name) => addEnglish(Object.entries((await mod).defau
 const addPairs = (pairs, name) => addEnglish(pairs, nameRank(name));
 
 const SLICES = {
-  // Static dictionary files (loaded first so area overrides take precedence over officialNames).
+  // Static dictionary files (higher ranks than official names).
   'area:warbonds': () => addArea(import('./en/warbonds.js'), 'warbonds'),
   'area:stratagems': () => addArea(import('./en/stratagems.js'), 'stratagems'),
   'area:enemies': () => addArea(import('./en/enemies.js'), 'enemies'),
@@ -37,13 +37,13 @@ const SLICES = {
   'area:factions': () => addArea(import('./en/factions.js'), 'factions'),
   'area:armor': () => addArea(import('./en/armor.js'), 'armor'),
   // Data-derived official names (only loaded alongside views that already need those files).
-  'names:warbonds': async () => {
+  'names:warbonds': async () => addPairs(pairsOf((await import('../data/warbond-list.js')).warbonds), 'warbonds'),
+  'names:warbond-tiles': async () => {
     // Tile names are listed before every other official name in en.js, so a shared name keeps the warbond's meaning.
     const { warbonds } = await import('../data/warbonds.js');
     const pairs = fromWarbonds(warbonds);
     const tiles = pairs.length - pairsOf(warbonds).length;
     addPairs(pairs.slice(0, tiles), 'warbond-tiles');
-    addPairs(pairs.slice(tiles), 'warbonds');
   },
   'names:superstore': async () => addPairs(fromSuperstore((await import('../data/superstore.js')).superstorePages), 'superstore'),
   'names:stratagems': async () => addPairs(pairsOf((await import('../core/catalog.js')).stratagems), 'stratagems'),
@@ -63,7 +63,7 @@ const SLICES = {
 
 const VIEW_SLICES = {
   warbonds: { areas: ['area:warbonds'], names: ['names:warbonds'] },
-  'warbond-sheet': { areas: ['area:warbonds'], names: ['names:warbonds', 'names:personal', 'names:stratagems', 'names:armor'] },
+  'warbond-sheet': { areas: ['area:warbonds'], names: ['names:warbonds', 'names:warbond-tiles', 'names:personal', 'names:stratagems', 'names:armor'] },
   superstore: { areas: ['area:warbonds'], names: ['names:superstore', 'names:warbonds', 'names:personal'] },
   // Arsenal shows each stratagem's variant names (area:enemies) and the planet effects on it (names:planets).
   arsenal: { areas: ['area:stratagems', 'area:warbonds', 'area:demolition', 'area:enemies', 'area:gear', 'area:factions'], names: ['names:stratagems', 'names:ship-modules', 'names:ship-upgrades', 'names:vehicles', 'names:warbonds', 'names:planets', 'names:superstore'] },
@@ -86,8 +86,7 @@ export async function loadEnglishFor(view) {
   const plan = VIEW_SLICES[view];
   if (!plan) return loadAllEnglish();
   // Ranks (not load order) decide which translation wins, so these can load in any order.
-  if (plan.areas.length) await Promise.all(plan.areas.map(key => loadSlice(key, SLICES[key])));
-  if (plan.names.length) await Promise.all(plan.names.map(key => loadSlice(key, SLICES[key])));
+  await Promise.all([...plan.areas, ...plan.names].map(key => loadSlice(key, SLICES[key])));
 }
 
 export async function loadAllEnglish() {

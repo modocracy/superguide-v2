@@ -339,6 +339,11 @@ const node = () => ({ innerHTML: '', scrollTop: 0, hidden: false, attributes: {}
   getClientRects() { return [1]; },
 });
 const root = node(), list = node(), sheet = node();
+let listRenders = 0;
+Object.defineProperty(list, 'innerHTML', {
+  get() { return this.content; },
+  set(content) { this.content = content; listRenders++; },
+});
 let pane = node(), bondPane = node(), closeHandler, entries = [], cursor = 0, pending = false;
 const classes = new Set();
 sheet.classList = { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } };
@@ -376,6 +381,7 @@ const closeItem = { closest: selector => ['.wb-workspace', '[data-wb-item-close]
 await preloadWarbondSheet();
 try {
   visit('#/warbonds?t=premium');
+  eq(listRenders, 1, 'mount renders the filtered list once');
   const card = { dataset: { open: 'scope-of-authority' }, closest() { return this; } };
   root.listeners.click({ target: card }); flush();
   ok(sheet.innerHTML.includes('wb-bond-pane') && sheet.innerHTML.includes('data-wb-item="gear/sightliner"'), 'warbond sheet has embedded item links');
@@ -387,6 +393,7 @@ try {
   eq(entries.length, 3, 'switching item replaces the history entry');
   eq(context.route.query.item, 'arsenal/nova', 'second item replaces first');
   eq(bondPane, preserved, 'warbond DOM retained while item changes');
+  eq(listRenders, 1, 'opening a board and switching items do not recreate the card grid');
   eq(bondPane.scrollTop, 480, 'page list scroll position retained');
   history.back();
   ok(!context.route.query.item && pane.hidden && !classes.has('split'), 'browser Back closes item first');

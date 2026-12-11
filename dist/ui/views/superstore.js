@@ -2,7 +2,7 @@
 // prices, each page themed on a warbond (or the War Horses set).
 //   #/superstore
 import { superstorePages, superstoreBoard, superstoreTotal } from '../../data/superstore.js';
-import { warbonds } from '../../data/warbonds.js';
+import { warbonds } from '../../data/warbond-list.js';
 import { warbondItemImages } from '../../data/warbond-item-images.js';
 import { currencyIcons } from '../../data/currency-icons.js';
 import { personalWeapons } from '../../data/personal-weapons.js';

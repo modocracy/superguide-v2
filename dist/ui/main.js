@@ -48,7 +48,7 @@ const track = initAnalytics();
 const LANG_KEY = 'hd2-lang';
 let enLoader = null;
 const loadEnglish = view => lang !== 'en' ? null
-  : (enLoader ||= import('../i18n/en-loader.js').catch(error => { enLoader = null; throw error; })).then(mod => (view === 'all' ? mod.loadAllEnglish() : mod.loadEnglishFor(view))).catch(console.error);
+  : (enLoader ||= import('../i18n/en-loader.js').catch(error => { enLoader = null; throw error; })).then(mod => mod.loadEnglishFor(view)).catch(console.error);
 if (lang === 'en') {
   for (const node of $$('[data-en]')) node.innerHTML = node.dataset.en;
   const attributes = { enLabel: 'aria-label', enTitle: 'title', enPlaceholder: 'placeholder', enContent: 'content', enHref: 'href', enLang: 'lang' };
@@ -299,7 +299,7 @@ document.addEventListener('click', event => {
   if (event.target.closest('.skip')) { event.preventDefault(); root.focus(); return; }
   const action = event.target.closest('[data-action]')?.dataset.action;
   if (action === 'palette') openPalette();
-  if (action === 'method') Promise.all([import('./views/method.js'), loadEnglish('all'), loadBlastData()]).then(([module]) => module.openMethod(ctx));
+  if (action === 'method') Promise.all([import('./views/method.js'), loadBlastData()]).then(([module]) => module.openMethod(ctx));
   if (action === 'theme') toggleTheme();
   if (action === 'lang') switchLanguage();
   if (action === 'size') openSizes(sizeMenu.hidden);
@@ -322,11 +322,11 @@ document.addEventListener('keydown', event => {
 // Browsers with the WebMCP API get the same catalogue filter the old site offered agents.
 if (document.modelContext?.registerTool) import('./agent-tool.js').then(module => module.registerCatalogTool(ctx)).catch(console.warn);
 
-// The search loads its data (about 20 files) on first use. On a phone that took about two seconds with nothing on
+// The search loads its data on first use. On a phone that took about two seconds with nothing on
 // screen (user report 2026-12-08): the box now opens at once with a loading line, typing already allowed, and the
 // download starts when a finger or pointer reaches a search button, a moment before the tap.
 let palette, paletteReady = false;
-const loadPalette = () => palette ||= Promise.all([import('./palette.js'), loadEnglish('all')]).then(([module]) => module.createPalette(ctx));
+const loadPalette = () => palette ||= import('./palette.js').then(module => module.createPalette(ctx));
 const warmPalette = event => {
   if (!event.target.closest?.('[data-action="palette"]')) return;
   loadPalette().catch(() => { palette = null; });

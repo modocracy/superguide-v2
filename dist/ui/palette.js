@@ -1,31 +1,27 @@
 // Global search across stratagems, gear, armor, boosters, ship modules, enemies, structures, faction guides,
 // warbonds and their items, the superstore, planet conditions, modifiers, biomes, planets and status effects.
-import { stratagems, stratagemById, categoryOf } from '../core/catalog.js';
-import { search, stratagemFields, personalNames, collabKeywords } from '../core/search.js';
+import { categoryOf } from '../core/stratagem-categories.js';
+import { search, normalize, stratagemFields, personalNames, collabKeywords } from '../core/search.js';
+import { searchData } from '../data/search-data.js';
+import { warbondImages } from '../data/warbond-images.js';
 import { html, render, $ } from './dom.js';
-import { L, T, lang } from '../core/i18n.js';
+import { L, lang } from '../core/i18n.js';
 
 const LIMIT = 8;
 
-export async function createPalette(ctx) {
-  // The weapons, armor, warbonds, superstore, enemies, structures and faction guides come as one slim file of the
-  // fields used here (search-data.js,
-  // scripts/build-search-data.mjs; user request 2026-12-08), not their full data.
-  const [
-    { stratagemIcons }, { searchData }, { warbondImages }, { boosters }, { shipModuleSections },
-    planetData, { biomeImages }, { hazardImages },
-  ] = await Promise.all([
-    import('../data/stratagem-icons.js'),
-    import('../data/search-data.js'), import('../data/warbond-images.js'), import('../data/boosters.js'), import('../data/ship-module-upgrades.js'),
-    import('../data/planets.js'), import('../data/biome-images.js'), import('../data/hazard-images.js'),
-  ]);
-  const { gear: personalWeapons, passives: armorPassives, armor: armors, weights: armorWeights, tiers: warbondTiers, warbonds, warbondItems, storeItems,
+// The palette itself is imported on demand. Load its search fields in the same module graph,
+// without importing any view's detail data or depending on which dictionaries are already loaded.
+export function createPalette(ctx) {
+  const { stratagems, boosters, shipModuleSections, planetData, gear: personalWeapons, passives: armorPassives,
+    armor: armors, weights: armorWeights, tiers: warbondTiers, warbonds, warbondItems, storeItems,
     enemies, structures, factionGuides, factionSides } = searchData;
+  const nameOf = item => item ? L(item.name, item.labelEn ?? item.en ?? item.name) : '';
+  const factionOf = item => L(item.faction, item.factionEn);
   // As gear-shared.js displayName (that module loads the full weapon data).
   const displayName = w => L(w.name || w.en, w.en || w.name);
   const bondById = new Map(warbonds.map(bond => [bond.id, bond]));
-  const tierById = new Map(warbondTiers.map(tier => [tier.id, tier.name]));
-  const tierName = id => T(tierById.get(id) || id);
+  const tierById = new Map(warbondTiers.map(tier => [tier.id, nameOf(tier)]));
+  const tierName = id => tierById.get(id) || id;
   const passiveById = new Map(armorPassives.map(p => [p.id, p]));
   const weightById = new Map(armorWeights.map(w => [w.id, w]));
   const sideById = new Map(factionSides.map(s => [s.id, s]));
@@ -48,33 +44,33 @@ export async function createPalette(ctx) {
     ['status', L('상태 이상', 'Status effects'), [statusEffects]],
   ];
   const groups = [
-    { id: 'stratagems', name: L('스트라타젬', 'Stratagems'), items: stratagems.map(item => ({ fields: stratagemFields(item), label: T(item.name), sub: withEn(categoryOf(item.category).name, item.en), image: stratagemIcons[item.id]?.src, route: { view: 'arsenal', id: item.id } })) },
+    { id: 'stratagems', name: L('스트라타젬', 'Stratagems'), items: stratagems.map(item => ({ fields: stratagemFields(item), label: nameOf(item), sub: withEn(categoryOf(item.category).name, item.en), image: item.image, route: { view: 'arsenal', id: item.id } })) },
     { id: 'gear', name: L('장비', 'Gear'), items: personalWeapons.map(item => ({ fields: { names: personalNames(item), text: [GEAR_GROUP[item.category]] }, label: displayName(item), sub: withEn(GEAR_GROUP[item.category], item.en), image: item.image, route: { view: 'gear', id: item.id } })) },
     // Armor passives: the armor tab showing that passive's sets (#/gear?tab=armor&p=<passive>).
     { id: 'passives', name: L('방어구 패시브', 'Armor passives'), items: armorPassives.map(item => {
       const count = armorCountByPassive.get(item.id) || 0;
-      return { fields: { names: [item.name, item.en], text: item.effects.flatMap(effect => [effect.name, effect.en]) }, label: T(item.name), sub: withEn(L(`방어구 패시브 · ${count}종`, `Armor passive · ${count} ${count === 1 ? 'set' : 'sets'}`), item.en), image: item.image, route: { view: 'gear', query: { tab: 'armor', p: item.id } } };
+      return { fields: { names: [item.name, item.en], text: item.effects.flatMap(effect => [effect.name, effect.en]) }, label: nameOf(item), sub: withEn(L(`방어구 패시브 · ${count}종`, `Armor passive · ${count} ${count === 1 ? 'set' : 'sets'}`), item.en), image: item.image, route: { view: 'gear', query: { tab: 'armor', p: item.id } } };
     }) },
     { id: 'armor', name: L('방어구', 'Armor'), items: armors.map(item => {
       const passive = passiveById.get(item.passive);
       const weight = weightById.get(item.weight);
-      return { fields: { names: [item.name, item.en, item.code].filter(Boolean), text: [passive?.name, passive?.en, weight?.name] }, label: T(item.name), sub: withEn(`${T(weight?.name ?? '')} · ${T(passive?.name ?? '')}`, item.en), image: item.image, route: { view: 'gear', query: { tab: 'armor', a: item.id } } };
+      return { fields: { names: [item.name, item.en, item.code].filter(Boolean), text: [passive?.name, passive?.en, weight?.name] }, label: nameOf(item), sub: withEn(`${nameOf(weight)} · ${nameOf(passive)}`, item.en), image: item.image, route: { view: 'gear', query: { tab: 'armor', a: item.id } } };
     }) },
-    { id: 'boosters', name: L('부스터', 'Boosters'), items: boosters.map(item => ({ fields: { names: [item.name, item.en], text: [item.description, item.descriptionEn, item.detail].filter(Boolean) }, label: T(item.name), sub: withEn(L('부스터', 'Booster'), item.en), image: item.icon.src, route: { view: 'gear', query: { tab: 'boosters', b: item.id } } })) },
-    { id: 'modules', name: L('함선 모듈', 'Ship modules'), items: shipModuleSections.flatMap(section => section.modules.map(item => ({ fields: { names: [item.name, item.en], text: [section.name, section.en, item.effect, item.effectEn] }, label: L(item.name, item.en), sub: withEn(L(`${section.name} ${item.tier}단계`, `${section.en}, tier ${item.tier}`), item.en), image: section.icon?.src, route: { view: 'arsenal', query: { tab: 'modules', u: item.id } } }))) },
-    { id: 'enemies', name: L('적', 'Enemies'), items: enemies.map(item => ({ fields: { names: [item.name, T(item.name), item.id.replaceAll('-', ' ')], text: [item.faction, T(item.faction)] }, label: T(item.name), sub: `${T(item.faction)} · ${L('무기별 탄수 비교', 'shots to kill by weapon')}`, image: item.image, route: { view: 'enemy', id: item.id } })) },
-    { id: 'structures', name: L('시설', 'Structures'), items: structures.map(item => ({ fields: { names: [item.name, T(item.name)], text: [item.faction, T(item.faction), item.tip, T(item.tip)] }, label: T(item.name), sub: `${T(item.faction)} · ${L('철거 방법', 'how to demolish')}`, image: item.image, route: { view: 'demolition', query: { s: item.id } } })) },
+    { id: 'boosters', name: L('부스터', 'Boosters'), items: boosters.map(item => ({ fields: { names: [item.name, item.en], text: [item.description, item.descriptionEn, item.detail].filter(Boolean) }, label: nameOf(item), sub: withEn(L('부스터', 'Booster'), item.en), image: item.image, route: { view: 'gear', query: { tab: 'boosters', b: item.id } } })) },
+    { id: 'modules', name: L('함선 모듈', 'Ship modules'), items: shipModuleSections.flatMap(section => section.modules.map(item => ({ fields: { names: [item.name, item.en], text: [section.name, section.en, item.effect, item.effectEn] }, label: L(item.name, item.en), sub: withEn(L(`${section.name} ${item.tier}단계`, `${section.en}, tier ${item.tier}`), item.en), image: section.image, route: { view: 'arsenal', query: { tab: 'modules', u: item.id } } }))) },
+    { id: 'enemies', name: L('적', 'Enemies'), items: enemies.map(item => ({ fields: { names: [item.name, nameOf(item), item.id.replaceAll('-', ' ')], text: [item.faction, factionOf(item)] }, label: nameOf(item), sub: `${factionOf(item)} · ${L('무기별 탄수 비교', 'shots to kill by weapon')}`, image: item.image, route: { view: 'enemy', id: item.id } })) },
+    { id: 'structures', name: L('시설', 'Structures'), items: structures.map(item => ({ fields: { names: [item.name, nameOf(item)], text: [item.faction, factionOf(item), item.tip, L(item.tip, item.tipEn)] }, label: nameOf(item), sub: `${factionOf(item)} · ${L('철거 방법', 'how to demolish')}`, image: item.image, route: { view: 'demolition', query: { s: item.id } } })) },
     { id: 'factions', name: L('팩션', 'Factions'), items: factionGuides.map(item => {
       const side = sideById.get(item.side);
-      return { fields: { names: [item.name, item.en], text: [item.intro, T(item.intro)] }, label: L(item.name, item.en || T(item.name)), sub: `${T(side.name)} · ${L('추천 장비', 'recommended loadout')}`, image: side.icon, route: { view: 'factions', id: item.id } };
+      return { fields: { names: [item.name, item.en], text: [item.intro, L(item.intro, item.introEn)] }, label: L(item.name, item.en), sub: `${nameOf(side)} · ${L('추천 장비', 'recommended loadout')}`, image: side.icon, route: { view: 'factions', id: item.id } };
     }) },
-    { id: 'warbonds', name: L('전쟁 채권', 'Warbonds'), items: warbonds.map(item => ({ fields: { names: [item.name, item.en, ...collabKeywords(item.id)], text: [tierName(item.tier)], keywords: collabKeywords(item.id) }, label: T(item.name), sub: withEn(`${tierName(item.tier)} · ${item.date}`, item.en), image: warbondImages[item.id]?.src, route: { view: 'warbonds', id: item.id } })) },
+    { id: 'warbonds', name: L('전쟁 채권', 'Warbonds'), items: warbonds.map(item => ({ fields: { names: [item.name, item.en, ...collabKeywords(item.id)], text: [tierName(item.tier)], keywords: collabKeywords(item.id) }, label: nameOf(item), sub: withEn(`${tierName(item.tier)} · ${item.date}`, item.en), image: warbondImages[item.id]?.src, route: { view: 'warbonds', id: item.id } })) },
     // Warbond tiles that have no page of their own elsewhere (cosmetics, helmets, boosters...): open their
     // warbond and mark the tile (f=<page>-<n>, the n-th tile of that page).
     { id: 'warbond-items', name: L('전쟁 채권 항목', 'Warbond items'), items: warbondItems.map(item => {
       const bond = bondById.get(item.bond);
       return { fields: { names: [item.ko, item.name].filter(Boolean), text: [kindName(item.kind), bond.name, bond.en] }, label: item.ko ? L(item.ko, item.name) : item.name,
-        sub: `${kindName(item.kind)} · ${T(bond.name)}`, image: item.image, route: { view: 'warbonds', id: bond.id, query: { f: item.cell } } };
+        sub: `${kindName(item.kind)} · ${nameOf(bond)}`, image: item.image, route: { view: 'warbonds', id: bond.id, query: { f: item.cell } } };
     }) },
     // Superstore cosmetics (its weapons and armor are found under Gear and Armor), tile marked the same way.
     { id: 'superstore', name: L('슈퍼 스토어', 'Superstore'), items: storeItems.map(item => ({ fields: { names: [item.ko, item.base, item.name].filter(Boolean), text: [kindName(item.kind)] }, label: item.ko ? L(item.ko, item.base) : item.base,
@@ -82,11 +78,11 @@ export async function createPalette(ctx) {
     // Planet tab cards: open the tab and mark the card (b=).
     { id: 'planet-info', name: L('행성 정보', 'Planet info'), items: PLANET_TABS.flatMap(([tab, tabName, lists]) => lists.flat().map(item => ({
       fields: { names: [item.name, item.en].filter(Boolean), text: [tabName, item.description, item.descriptionEn, ...(item.detail ?? [])].filter(Boolean) },
-      label: T(item.name), sub: withEn(tabName, item.en), image: item.icon?.src ?? hazardImages[item.id]?.src ?? biomeImages[item.id]?.src, route: { view: 'planets', query: { tab, b: item.id } } }))) },
+      label: nameOf(item), sub: withEn(tabName, item.en), image: item.image, route: { view: 'planets', query: { tab, b: item.id } } }))) },
     // Planets by name: open their biome.
     { id: 'planet-names', name: L('행성', 'Planets'), items: planetData.biomes.flatMap(biome => biome.planets.map(planet => ({
       fields: { names: [planet.name, planet.en], text: [biome.name, biome.en] }, label: L(planet.name, planet.en), sub: L(`생물군계 · ${biome.name}`, `Biome · ${biome.en}`),
-      image: biomeImages[biome.id]?.src, route: { view: 'planets', query: { tab: 'biomes', b: biome.id } } }))) },
+      image: biome.image, route: { view: 'planets', query: { tab: 'biomes', b: biome.id } } }))) },
   ];
 
   const dialog = $('#palette');
@@ -95,26 +91,46 @@ export async function createPalette(ctx) {
   let results = [];
   let active = 0;
 
-  // When no name matches, the descriptions too (user request 2026-12-08): an enemy's notes, part tips and behavior, a
-  // structure's tactics, a weapon's tips (search-more.js, loaded the first time), and a stratagem's usage and warning.
-  let more = null, moreLoading = null;
-  const both = list => lang === 'en' ? list.flatMap(text => [text, T(text)]) : list;
-  const moreOf = (group, item) => {
-    const id = item.route.id ?? item.route.query?.s;
-    if (group.id === 'stratagems') { const s = stratagemById.get(id); return s ? both([s.usage, s.warning, s.notes].filter(Boolean)) : []; }
-    const list = { enemies: more.enemies, structures: more.structures, gear: more.gear }[group.id]?.[id];
-    return list ? both(list) : [];
-  };
+  // Description hits all have the same score. Normalize each item's joined text once, then
+  // keep the first LIMIT matches per group in source order, just like the text-only scorer.
+  let descriptions, moreLoading, waitingForText = false;
+  function indexDescriptions({ searchMore }) {
+    return groups.filter(group => Object.hasOwn(searchMore, group.id)).map(group => {
+      const lines = searchMore[group.id];
+      const entries = [];
+      for (const item of group.items) {
+        const text = lines[item.route.id ?? item.route.query?.s];
+        if (text?.length) entries.push({ item, text: normalize(text.join(' ')) });
+      }
+      return { name: group.name, entries };
+    });
+  }
   function fullText(query) {
-    if (!more) {
-      moreLoading ||= import('../data/search-more.js').then(module => { more = module.searchMore; }, error => { moreLoading = null; throw error; });
-      moreLoading.then(() => { if (input.value.trim() === query) run(); }).catch(console.error);
+    if (!descriptions) {
+      waitingForText = true;
+      if (!moreLoading) {
+        const data = lang === 'en' ? import('../data/search-more-en.js') : import('../data/search-more.js');
+        moreLoading = data.then(module => {
+          descriptions = indexDescriptions(module);
+          if (waitingForText && dialog.open) run();
+        }).catch(error => { moreLoading = null; console.error(error); });
+      }
       return null;
     }
-    return groups.map(group => ({ name: group.name, items: search(group.items, query, item => ({ names: [], text: moreOf(group, item) })).slice(0, LIMIT) }))
-      .filter(group => group.items.length);
+    const q = normalize(query);
+    const found = [];
+    for (const { name, entries } of descriptions) {
+      const items = [];
+      for (const { item, text } of entries) {
+        if (text.includes(q)) items.push(item);
+        if (items.length === LIMIT) break;
+      }
+      if (items.length) found.push({ name, items });
+    }
+    return found;
   }
   function run() {
+    waitingForText = false;
     const query = input.value.trim();
     const shown = groups.map(group => ({ name: group.name, items: query ? search(group.items, query, item => item.fields).slice(0, LIMIT) : group.id === 'enemies' || group.id === 'stratagems' ? group.items.slice(0, 4) : [] }))
       .filter(group => group.items.length);
