@@ -1,6 +1,6 @@
 # 인수인계 (현재 상황판)
 
-- 2026-12-12 · Codex. 로컬 `master`는 PR #29 병합본(`9f62157`)에서 성능 개선 작업을 했다. push·배포는 하지 않았다.
+- 2026-12-12 · Codex. PR #29 병합본(`9f62157`)에 채권·검색 성능 개선(`dbc20af`)을 추가했다. 사용자 요청에 따라 `codex/warbond-search-performance`에서 `master`로 PR을 올려 병합한다. 배포 결과는 GitHub Actions의 Deploy GitHub Pages에서 확인한다.
 
 ## 끝난 일
 
