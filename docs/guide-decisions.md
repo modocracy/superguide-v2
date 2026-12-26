@@ -127,7 +127,8 @@
 
 ### 위키와 계산
 
-- 채권을 바꾸면 `node scripts/build-warbonds.mjs`로 상세·출처·카드(`dist/data/warbond-list.js`)를 함께 만든다. 검색에 쓰는 자료나 아이콘 경로, 영어 번역이 바뀌면 `node scripts/build-search-data.mjs`로 `search-data.js`, `search-more.js`, `search-more-en.js`를 갱신한다. 본문은 현재 언어 파일 하나만 받는다.
+- 채권을 바꾸면 `node scripts/build-warbonds.mjs`로 상세·출처·카드(`dist/data/warbond-list.js`)를 함께 만든다.
+- 검색 대상, 영어 번역, 장비·부스터·스트라타젬, 채권·상점 보상과 가격, 전초기지와 연결 시설, 적·행성 그림과 사진 목록이 바뀌면 원본을 갱신한 뒤 `node scripts/build-search-data.mjs`를 실행한다. 검색용 3개 파일(`search-data.js`, `search-more.js`, `search-more-en.js`)과 [화면별 목록 10개](../scripts/view-data.mjs)를 함께 만든다. 검색 본문은 현재 언어 파일 하나만 받는다. `npm.cmd run check`에서 생성 결과와 첫 화면에 불러오는 모듈을 검사한다.
 - **게임 8.0.0 공식 문장**: 게임 문장표(`db/source/game_strings_ko.tsv`)는 아직 옛 빌드라, 8.0.0에 새로 생긴 이름은 `db/source/game_strings_ko_newer.tsv`에 줄을 더해 쓴다. 문장표를 8.0.0으로 다시 가져오면 그 파일의 줄은 지운다.
 - **방열판별 과열까지**(`scripts/personal-display.mjs` `heatsinkHeat`): 부착물 표에 방열판이 여럿인 에너지 무기(사이·사이스)는 게임 시트 열 값과 방열판 부착물 값으로 방열판마다 과열까지 시간과 예비 탄창을 만든다. 게임 안에서 잰 값(`MEASURED_SINKS`, 사이)이 먼저다.
 - **한 발에 실린 두 번째 직격**(`dist/core/combat.js` `extraDirect`): 전단기 급속 방열판 1발(과열까지 비춘 광선 + 과열 폭발)처럼 관통이 다른 직격 두 개를 한 발로 셀 때 쓴다. 이 칸이 있으면 `routeSignature`와 폭발 위치 계산에도 들어간다.
@@ -152,7 +153,11 @@
 
 ### 상세 창과 뒤로가기
 
-[창 열기](../dist/ui/main.js)에서 사용자 조작으로 바로 여는 창은 뒤로가기로 창만 닫히도록 방문 기록을 한 칸 넣는다. 사용자 조작으로 자료를 받은 다음 여는 창은 해당 화면인지 확인하고 `transient: true`를 전달한다. 주소에 상세 화면이 이미 포함된 경우에는 중복 기록을 넣지 않는다. 다른 화면으로 이동한 뒤 늦게 끝난 요청은 버린다.
+[창 열기](../dist/ui/main.js)에서 주소가 따로 없는 임시 창에만 `transient: true`를 전달한다. 뒤로가기를 한 번 누르면 창만 닫힌다. 주소에 상세 화면이나 비교 대상이 이미 들어 있으면 기록을 중복해서 넣지 않는다. 자료를 기다리는 사이 다른 화면으로 이동하면 늦게 끝난 요청은 버린다.
+
+- 다른 화면을 열 때는 `ctx.go`를 쓴다. 현재 화면의 검색어·필터·정렬을 바꿀 때는 `ctx.replace`로 방문 기록을 늘리지 않고 주소를 갱신한다. 통합 검색에서 결과를 열면 검색창에 쓰던 기록을 목적지로 바꾼다.
+- [나란히 비교](../dist/ui/comparison.js)는 `compare`에 항목 ID를 열 순서대로 쉼표로 나눠 담고, 다른 줄만 볼 때 `diff=1`을 쓴다. 중복과 목록에 없는 ID를 제외하고 2개부터 4개까지 비교한다.
+- [함선 모듈 비용](../dist/core/ship-module-plan.js)은 `plan`에 부서 ID와 현재 단계·목표 단계를 담는다. 예를 들어 `hangar:2-4`는 격납고 3단계와 4단계 비용을 더한다. 스트라타젬 수치의 모듈 적용 여부와 별개다.
 
 ## 게임 화면이나 추가 자료가 필요한 일
 

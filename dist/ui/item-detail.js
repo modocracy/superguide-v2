@@ -1,4 +1,4 @@
-import { L, locale } from '../core/i18n.js';
+import { L, num } from '../core/i18n.js';
 import { $, $$, html, icon, raw } from './dom.js';
 import { stickyInTop, topBarButton } from './sheet-top.js';
 
@@ -15,10 +15,9 @@ export function durableNote(direct, durable) {
   const rule = L('단단한 부위일수록 일반 피해 대신 내구 피해가 들어갑니다. 들어가는 피해 = 직격 피해 × (1 − 부위 내구도) + 내구 피해 × 부위 내구도.',
     "The tougher a part, the more durable damage replaces direct damage. Damage dealt = direct × (1 − the part's durability) + durable × durability.");
   if (!Number.isFinite(direct) || !Number.isFinite(durable)) return rule;
-  const n = v => v.toLocaleString(locale(), { maximumFractionDigits: 2 });
-  if (direct === durable) return `${rule} ${L(`이 무기는 직격 피해와 내구 피해가 같아서(둘 다 ${n(direct)}) 부위 내구도와 상관없이 들어가는 피해가 같습니다.`, `This weapon's direct and durable damage are both ${n(direct)}, so it deals ${n(direct)} whatever the part's durability.`)}`;
+  if (direct === durable) return `${rule} ${L(`이 무기는 직격 피해와 내구 피해가 같아서(둘 다 ${num(direct)}) 부위 내구도와 상관없이 들어가는 피해가 같습니다.`, `This weapon's direct and durable damage are both ${num(direct)}, so it deals ${num(direct)} whatever the part's durability.`)}`;
   const half = Math.floor(direct * 0.5 + durable * 0.5 + 1e-9);
-  return `${rule} ${L(`예: 이 무기(직격 ${n(direct)}, 내구 ${n(durable)})가 내구도 50% 부위에 맞으면 ${n(direct)} × 0.5 + ${n(durable)} × 0.5 = ${n(half)}입니다.`, `For example, this weapon (direct ${n(direct)}, durable ${n(durable)}) hitting a 50% durable part deals ${n(direct)} × 0.5 + ${n(durable)} × 0.5 = ${n(half)}.`)}`;
+  return `${rule} ${L(`예: 이 무기(직격 ${num(direct)}, 내구 ${num(durable)})가 내구도 50% 부위에 맞으면 ${num(direct)} × 0.5 + ${num(durable)} × 0.5 = ${num(half)}입니다.`, `For example, this weapon (direct ${num(direct)}, durable ${num(durable)}) hitting a 50% durable part deals ${num(direct)} × 0.5 + ${num(durable)} × 0.5 = ${num(half)}.`)}`;
 }
 export const AP_NOTE = L(
   '관통이 부위 장갑보다 높으면 피해가 100%, 같으면 65% 들어가고, 낮으면 튕겨서 0%입니다. 비스듬히 맞으면 관통이 낮게 적용되어 튕길 수 있고, 폭발은 안쪽 반경 밖에서 관통이 1 낮아집니다(2 아래로는 내려가지 않음).',
@@ -57,35 +56,14 @@ export function bindItemSheetActions(viewName, state, ctx, { onCompare = null, o
     }
     if (event.target.closest('[data-item-detail-toggle]')) toggleItemDetail(ctx);
   });
-  // The comparison sheet's 'only rows that differ' box.
-  sheet.addEventListener('change', event => {
-    const box = event.target.closest('[data-compare-diff]');
-    if (!box || document.body.dataset.view !== viewName) return;
-    for (const row of $$('.compare-table tbody tr', sheet)) row.hidden = box.checked && new Set($$('td', row).map(cell => cell.textContent.trim())).size === 1;
-  });
 }
 
-// --- Side-by-side comparison (stratagems and gear; user request 2026-12-22) ---------
-// A column head: the item, which opens its details, and a button that takes it out of the comparison.
-export const compareHead = (items, { art, name, sub }) => html`<thead><tr><th></th>${items.map(item => html`<th scope="col"><div class="compare-head">
-  <button type="button" class="compare-head-open" data-compare-detail="${item.id}" title="${L('상세 보기', 'View details')}">${art(item)}<span>${name(item)}<small>${sub(item)}</small></span></button>
-  <button class="icon-button" type="button" data-compare-remove="${item.id}" aria-label="${name(item)} ${L('비교에서 빼기', 'Remove from comparison')}" title="${L('비교에서 빼기', 'Remove from comparison')}">${icon('close', 16)}</button></div></th>`)}</tr></thead>`;
-export const compareDiffToggle = () => html`<label class="compare-diff"><input type="checkbox" data-compare-diff> ${L('값이 다른 줄만 보기', 'Only rows that differ')}</label>`;
-// The picked items at the foot of a list, with the buttons that empty the comparison and open it.
-export function renderCompareTray(tray, names, max) {
-  tray.hidden = !names.length;
-  if (!names.length) return;
-  tray.innerHTML = html`<span class="names">${icon('compare', 18)} ${names.join(' · ')}</span>
-    <span class="faint num">${names.length}/${max}</span>
-    <button class="button small" type="button" data-compare-clear>${L('비우기', 'Clear')}</button>
-    <button class="button small primary" type="button" data-compare-open ${names.length < 2 ? html`disabled title="${L('2개 이상 담으면 비교할 수 있습니다', 'Add 2 or more to compare')}"` : ''}>${L('비교하기', 'Compare')}</button>`;
-}
 // Close the open sheet the way its close button does, then go on. The sheet's own close handling may step back in
 // history (an item panel's entry, a sheet's own mark), and that has to finish first.
 export function afterSheetClose(next) {
   const sheet = $('#sheet');
   if (!sheet.open) { next(); return; }
-  const back = history.state?.itemDetail === 'panel' || history.state?.sheetMark != null;
+  const back = history.state?.itemDetail === 'panel' || history.state?.comparison || history.state?.sheetMark != null;
   sheet.addEventListener('close', () => {
     if (back) addEventListener('popstate', () => setTimeout(next), { once: true });
     else setTimeout(next);

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { shipModuleSections, shipModuleTotal, shipModuleUpgradesSource } from '../dist/data/ship-module-upgrades.js';
+import { readModulePlan, writeModulePlan, planTotal, moduleCosts } from '../dist/core/ship-module-plan.js';
 import { shipModules } from '../dist/data/ship-modules.js';
 import { buildShipModuleUpgrades } from './build-ship-module-upgrades.mjs';
 
@@ -19,6 +20,23 @@ eq(shipModuleSections, built.sections, 'ship-module-upgrades.js is out of date: 
 eq(shipModuleTotal, built.total, 'total is the sum of the costs');
 eq(shipModuleUpgradesSource, built.source, 'source revision');
 const modules = shipModuleSections.flatMap(section => section.modules);
+// Test each interval against the explicit tier numbers, independently of the planner's slicing.
+for (const section of shipModuleSections) {
+  for (let from = 0; from <= section.modules.length; from++) {
+    for (let to = from; to <= section.modules.length; to++) {
+      const text = `${section.id}:${from}-${to}`;
+      const plan = readModulePlan(text);
+      eq(writeModulePlan(plan), to ? text : '', text + ' round trips');
+      const included = section.modules.filter(module => module.tier > from && module.tier <= to);
+      const cost = Object.fromEntries(Object.keys(shipModuleTotal).map(key => [key, included.reduce((sum, m) => sum + m.cost[key], 0)]));
+      eq(planTotal(plan), { count: included.length, cost }, text + ' skips unlocked tiers');
+    }
+  }
+}
+const maxPlan = readModulePlan().map(row => ({ ...row, to: row.section.modules.length }));
+eq(planTotal(readModulePlan(writeModulePlan(maxPlan))), { count: modules.length, cost: shipModuleTotal }, 'all sections from scratch');
+eq(writeModulePlan(readModulePlan('hangar:3-2,bridge:0-999,missing:0-1,constructor:1-3,broken')), '', 'unknown sections and invalid tiers ignored');
+eq(moduleCosts([{ cost: { common: 0 } }]).rare, null, 'a missing cost cannot become a zero');
 for (const section of shipModuleSections) {
   eq(section.modules.map(module => module.tier), section.modules.map((_, i) => i + 1), `${section.en}: tiers in order`);
   if (!section.icon) continue;

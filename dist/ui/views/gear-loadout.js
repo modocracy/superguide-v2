@@ -3,15 +3,15 @@
 // answers (and with what), which it does not, and what could fill the gap.
 import { personalWeapons } from '../../data/personal-weapons.js';
 import { weaponImages } from '../../data/weapon-images.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
-import { pickerEnemyImages } from '../../data/selector-images.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
+import { pickerEnemyImages } from '../../data/enemy-portraits.js';
 import { SIZE_NAMES } from '../../core/enemy-size.js';
 import { stratagems, stratagemById, categories, categoryOf } from '../../core/catalog.js';
-import { search, stratagemFields, personalNames, collabKeywords } from '../../core/search.js';
+import { search, stratagemFields, personalNames, withWarbond } from '../../core/search.js';
 import { warbondSources } from '../../data/warbond-sources.js';
 import { num, outcomeOf, unitText } from '../../core/explain.js';
 import { L, T, lang } from '../../core/i18n.js';
-import { html, raw, render, $, icon, badge, escape } from '../dom.js';
+import { html, raw, render, $, $$, icon, badge, escape, copyPageLink } from '../dom.js';
 import { weaponById, displayName, typeName, orderTypes, oneHanded, holeTier } from '../gear-shared.js';
 import { apBandOf } from '../../core/ap-bands.js';
 import { timingOf, modulesOn } from '../../core/modules.js';
@@ -39,14 +39,42 @@ function writeStore(key, value) {
     return false;
   }
 }
-const listOf = value => Array.isArray(value) ? value : [];
+// Salvage readable entries for display, but never replace a damaged collection.
+function readList(key, valid = id => typeof id === 'string') {
+  try {
+    const all = JSON.parse(localStorage.getItem(key) ?? '[]');
+    if (Array.isArray(all)) {
+      const items = all.filter(valid);
+      return { items, intact: items.length === all.length };
+    }
+  } catch { /* unavailable or invalid storage */ }
+  return { items: [], intact: false };
+}
+const readSaved = () => readList(KEYS.saved, item => typeof item?.name === 'string' && item.name.trim());
 const prefs = {
-  saved: listOf(readStore(KEYS.saved, [])).filter(item => item && typeof item.name === 'string'),
-  favorites: new Set(listOf(readStore(KEYS.favorites, []))),
-  owned: new Set(listOf(readStore(KEYS.owned, []))),
+  saved: readSaved().items,
+  favorites: new Set(readList(KEYS.favorites).items),
+  owned: new Set(readList(KEYS.owned).items),
   ownedOnly: readStore(KEYS.ownedOnly, false) === true,
 };
 const MAX_SAVED = 30;
+
+// Merge only the checkboxes this tab changed. Otherwise starring one weapon
+// would drop stars from another tab. Keep unsaved choices usable in this tab.
+const pending = { favorites: new Map(), owned: new Map() };
+function changeChecks(group, ids, checked) {
+  const edits = pending[group];
+  for (const id of ids) edits.set(id, checked);
+  const latest = readList(KEYS[group]);
+  const next = new Set(latest.intact ? latest.items : prefs[group]);
+  for (const [key, on] of edits) {
+    if (on) next.add(key); else next.delete(key);
+  }
+  prefs[group] = next;
+  if (!latest.intact) {
+    env.ctx.toast(L('저장 목록을 읽지 못했습니다. 변경은 현재 탭에만 적용됩니다.', 'Could not read the saved list. Changes only apply in this tab.'));
+  } else if (writeStore(KEYS[group], [...next])) edits.clear();
+}
 
 // Owned gear (user requests 2026-12-08): gear from a warbond counts once its warbond is ticked (the free one always),
 // and the rest the player ticks too: a Superstore item, a campaign or event reward, a pre-order or DLC item, the Super
@@ -162,15 +190,30 @@ function slotSub(id) {
   // English names already carry the code (SG-225 Breaker).
   return [lang === 'en' ? '' : item.code, kind].filter(Boolean).join(' · ');
 }
+const slotTitle = (slot, pinned) => html`${slot.label}${pinned ? html` <em class="lo-pinned-tag">${L('고정', 'Pinned')}</em>` : ''}`;
+const pinLabel = (slot, pinned) => pinned ? L(`${slot.label} 고정 풀기`, `Unpin ${slot.label.toLowerCase()}`) : L(`${slot.label} 고정 (무작위에서 그대로 둠)`, `Pin ${slot.label.toLowerCase()} (kept by Random)`);
+
+// Pinning only affects the next random roll. Keep the focused button and the current results.
+function togglePin(slot, button) {
+  const pinned = !pins.has(slot.key);
+  if (pinned) pins.add(slot.key); else pins.delete(slot.key);
+  const tile = button.closest('.lo-slot');
+  tile.classList.toggle('pinned', pinned);
+  render($('.lo-slot-head > span', tile), slotTitle(slot, pinned));
+  button.setAttribute('aria-pressed', String(pinned));
+  button.title = pinLabel(slot, pinned);
+  button.setAttribute('aria-label', button.title);
+}
+
 function slotTile(slot) {
   const id = slotValue(slot);
   const item = id && itemOf(id);
   const stratagem = item && stratagemById.has(id);
   const kind = slot.stratagem != null ? 'stratagem' : slot.group;
   const pinned = item && pins.has(slot.key);
-  const pinLabel = pinned ? L(`${slot.label} 고정 풀기`, `Unpin ${slot.label.toLowerCase()}`) : L(`${slot.label} 고정 (무작위에서 그대로 둠)`, `Pin ${slot.label.toLowerCase()} (kept by Random)`);
+  const label = pinLabel(slot, pinned);
   return html`<div class="lo-slot ${item ? 'filled' : ''} ${pinned ? 'pinned' : ''}" data-slot-kind="${kind}">
-    <div class="lo-slot-head"><span>${slot.label}${pinned ? html` <em class="lo-pinned-tag">${L('고정', 'Pinned')}</em>` : ''}</span>${item ? html`<span class="lo-slot-tools"><button type="button" class="icon-button lo-slot-detail" data-lo-detail="${id}" aria-label="${L(`${nameOf(id)} 상세 보기`, `${T(nameOf(id))} details`)}" title="${L('상세 보기', 'Details')}">${icon('info', 15)}</button><button type="button" class="icon-button lo-pin" data-pin="${slot.key}" aria-pressed="${Boolean(pinned)}" aria-label="${pinLabel}" title="${pinLabel}">${icon('pin', 14)}</button><button type="button" class="icon-button lo-clear" data-clear="${slot.key}" aria-label="${slot.label} ${L('비우기', 'clear')}" title="${slot.label} ${L('비우기', 'clear')}">${icon('close', 14)}</button></span>` : ''}</div>
+    <div class="lo-slot-head"><span>${slotTitle(slot, pinned)}</span>${item ? html`<span class="lo-slot-tools"><button type="button" class="icon-button lo-slot-detail" data-lo-detail="${id}" aria-label="${L(`${nameOf(id)} 상세 보기`, `${T(nameOf(id))} details`)}" title="${L('상세 보기', 'Details')}">${icon('info', 15)}</button><button type="button" class="icon-button lo-pin" data-pin="${slot.key}" aria-pressed="${Boolean(pinned)}" aria-label="${label}" title="${label}">${icon('pin', 14)}</button><button type="button" class="icon-button lo-clear" data-clear="${slot.key}" aria-label="${slot.label} ${L('비우기', 'clear')}" title="${slot.label} ${L('비우기', 'clear')}">${icon('close', 14)}</button></span>` : ''}</div>
     <button type="button" class="lo-slot-pick" data-slot="${slot.key}" aria-label="${slot.label} ${item ? L(`${nameOf(id)} 바꾸기`, `change ${T(nameOf(id))}`) : L('고르기', 'choose')}" title="${item ? L('눌러서 바꾸기', 'Tap to change') : ''}">
       ${item ? html`${slotArt(id)}
         <span class="lo-slot-text"><b>${nameOf(id)}</b><small>${slotSub(id)}</small>
@@ -223,8 +266,12 @@ function slotChips(id) {
 
 // --- Slot picker sheet -------------------------------------------------------------
 // Candidates grouped by kind: weapon subtypes (data order) or stratagem categories.
-const armorFields = armor => { const passive = passiveById.get(armor.passive); return { names: [armor.name, armor.en, armor.code].filter(Boolean), text: [passive?.name, passive?.en].filter(Boolean) }; };
-const weaponFields = w => ({ names: personalNames(w), text: [typeName(w.type)], keywords: collabKeywords(warbondSources[`gear/${w.id}`]?.id) });
+const armorFields = armor => {
+  const passive = passiveById.get(armor.passive);
+  return withWarbond({ names: [...personalNames(armor), passive?.name, passive?.en] }, WARBONDS.find(bond => bond.id === armor.source.warbondId));
+};
+const weaponFields = w => withWarbond({ names: personalNames(w), text: [typeName(w.type)] }, warbondSources[`gear/${w.id}`]);
+const supportFields = item => stratagemFields(item, warbondSources[`arsenal/${item.id}`]);
 function pickerGroups(slot, { ignoreFilters = false } = {}) {
   // With 'owned gear only' on, gear from unticked warbonds is left out.
   const owned = ownedFilter() || (() => true);
@@ -232,7 +279,7 @@ function pickerGroups(slot, { ignoreFilters = false } = {}) {
     const taken = new Set(env.loadout.st.filter((id, index) => id && index !== slot.stratagem));
     // Mission and shared stratagems (reinforce, resupply, objectives) are not loadout picks.
     const list = stratagems.filter(item => item.category !== 'mission' && !taken.has(item.id) && owned(item.id));
-    return categories.map(cat => ({ id: cat.id, name: cat.name, color: cat.color, fields: item => ({ ...stratagemFields(item), keywords: collabKeywords(warbondSources[`arsenal/${item.id}`]?.id) }), items: list.filter(item => item.category === cat.id) }))
+    return categories.map(cat => ({ id: cat.id, name: cat.name, color: cat.color, fields: supportFields, items: list.filter(item => item.category === cat.id) }))
       .filter(group => group.items.length);
   }
   // Armor by weight, in the armor tab's order.
@@ -287,7 +334,7 @@ function choiceRow(slot, item, name, sub) {
 // The starred picks of this slot, across every kind.
 const favoriteGroup = slot => {
   const items = pickerGroups(slot).flatMap(group => group.items.filter(item => prefs.favorites.has(item.id)));
-  return items.length ? { id: FAVORITES, name: L('즐겨찾기', 'Favorites'), fields: item => (weaponById.has(item.id) ? weaponFields(item) : armorById.has(item.id) ? armorFields(item) : stratagemFields(item)), items } : null;
+  return items.length ? { id: FAVORITES, name: L('즐겨찾기', 'Favorites'), fields: item => (weaponById.has(item.id) ? weaponFields(item) : armorById.has(item.id) ? armorFields(item) : supportFields(item)), items } : null;
 };
 
 function pickerList(slot, q) {
@@ -333,7 +380,7 @@ function openPicker(slot) {
       <div class="chips lo-kinds" id="lo-kinds" role="group" aria-label="${L('종류', 'Kind')}">${kindChips(slot)}</div>
       <div class="chips lo-kinds lo-pick-filters" id="lo-filters" role="group" aria-label="${L('필터', 'Filters')}">${filterChips(slot)}</div>
       <div class="lo-choices" id="lo-choices">${pickerList(slot, '')}</div>
-    </div>`, { label: L(`${slot.label} 고르기`, `Choose: ${slot.label}`) });
+    </div>`, { transient: true, label: L(`${slot.label} 고르기`, `Choose: ${slot.label}`) });
   const sheet = $('#sheet');
   const input = $('#lo-q', sheet);
   const refresh = () => {
@@ -362,8 +409,7 @@ function openPicker(slot) {
     const star = event.target.closest('[data-fav]');
     if (star) {
       const id = star.dataset.fav;
-      if (prefs.favorites.has(id)) prefs.favorites.delete(id); else prefs.favorites.add(id);
-      writeStore(KEYS.favorites, [...prefs.favorites]);
+      changeChecks('favorites', [id], !prefs.favorites.has(id));
       refresh();
       $(`[data-fav="${CSS.escape(id)}"]`, sheet)?.focus({ preventScroll: true });
       return;
@@ -449,34 +495,66 @@ function loadSaved(item) {
   Object.assign(env.loadout, selection({ ...item, f: item.f ?? env.loadout.f }));
   env.onChange();
 }
+// Only a deliberately entered name may replace an existing loadout. Deleting an
+// earlier numbered entry leaves holes, so the length alone is not a free number.
+const named = name => prefs.saved.some(item => item.name === name);
+function nextName() {
+  const prefix = L('로드아웃', 'Loadout');
+  let number = 1;
+  while (named(`${prefix} ${number}`)) number++;
+  return `${prefix} ${number}`;
+}
+const saveLabel = name => named(name.trim()) ? L('덮어쓰기', 'Overwrite') : L('저장', 'Save');
+let savedUndo = null;
+function commitSaved(next, undoLabel = '') {
+  // Another tab may have changed the order since these buttons were drawn.
+  // Never delete by an outdated index or replace a list we couldn't read.
+  const { items: latest, intact } = readSaved();
+  if (!intact) {
+    env.ctx.toast(L('저장 목록을 읽지 못해 변경하지 않았습니다. 로드아웃 링크를 복사해 두세요.', 'Could not read saved loadouts. The list is unchanged. Copy the loadout link to keep it.'));
+    return false;
+  }
+  if (JSON.stringify(latest) !== JSON.stringify(prefs.saved)) {
+    prefs.saved = latest;
+    savedUndo = null;
+    renderLoadout(panelEl, env);
+    env.ctx.toast(L('저장 목록이 바뀌어 다시 불러왔습니다. 확인 후 다시 시도해 주세요.', 'Saved loadouts have changed. Review the refreshed list and try again.'));
+    return false;
+  }
+  if (!writeStore(KEYS.saved, next)) return false;
+  savedUndo = undoLabel ? { items: prefs.saved, label: undoLabel } : null;
+  prefs.saved = next;
+  return true;
+}
 function saveCurrent(name) {
-  const label = name.trim().slice(0, 30) || `${L('로드아웃', 'Loadout')} ${prefs.saved.length + 1}`;
+  const label = name.trim().slice(0, 30) || nextName();
   const entry = { name: label, ...snapshotOf(env.loadout) };
   const index = prefs.saved.findIndex(item => item.name === label);
   const saved = [...prefs.saved];
   if (index >= 0) saved[index] = entry;
   else if (prefs.saved.length >= MAX_SAVED) { env.ctx.toast(L(`로드아웃은 ${MAX_SAVED}개까지 저장됩니다. 하나를 지워 주세요.`, `Up to ${MAX_SAVED} loadouts can be saved. Delete one first.`)); return; }
   else saved.push(entry);
-  if (!writeStore(KEYS.saved, saved)) return;
-  prefs.saved = saved;
+  if (!commitSaved(saved, index >= 0 ? L('덮어쓰기 취소', 'Undo overwrite') : '')) return;
+  const input = panelEl.querySelector?.('#lo-save-name');
+  if (input) input.value = '';
   env.ctx.toast(index >= 0 ? L(`'${label}'을 덮어 저장했습니다.`, `'${label}' updated.`) : L(`'${label}'으로 저장했습니다.`, `Saved as '${label}'.`));
   renderLoadout(panelEl, env);
 }
 function deleteSaved(index) {
   const saved = [...prefs.saved];
   const [item] = saved.splice(index, 1);
-  if (!item || !writeStore(KEYS.saved, saved)) return;
-  prefs.saved = saved;
+  if (!item || !commitSaved(saved, L('삭제 취소', 'Undo delete'))) return;
   env.ctx.toast(L(`'${item.name}'을 지웠습니다.`, `'${item.name}' deleted.`));
   renderLoadout(panelEl, env);
 }
 
-function savedBar(anyPicked) {
+function savedBar(anyPicked, draft) {
   return html`<div class="lo-saved">
-    <form class="lo-save-form" data-lo-save-form><label class="sr-only" for="lo-save-name">${L('로드아웃 이름', 'Loadout name')}</label><input class="input" id="lo-save-name" name="name" maxlength="30" placeholder="${L('로드아웃 이름', 'Loadout name')}" autocomplete="off"><button class="button small" type="submit" ${anyPicked ? '' : 'disabled'}>${L('저장', 'Save')}</button></form>
+    <form class="lo-save-form" data-lo-save-form><label class="sr-only" for="lo-save-name">${L('로드아웃 이름', 'Loadout name')}</label><input class="input" id="lo-save-name" name="name" maxlength="30" value="${draft}" placeholder="${L('로드아웃 이름', 'Loadout name')}" autocomplete="off"><button class="button small" type="submit" ${anyPicked ? '' : 'disabled'}>${saveLabel(draft)}</button></form>
+    ${savedUndo ? html`<button type="button" class="button small ghost" data-lo-restore>${icon('undo', 16)} ${savedUndo.label}</button>` : ''}
     <div class="lo-saved-list" role="group" aria-label="${L('저장한 로드아웃', 'Saved loadouts')}">${prefs.saved.length
       // A saved name is the player's own text: shown as typed, never looked up in the English dictionary.
-      ? prefs.saved.map((item, index) => html`<span class="lo-saved-chip"><button type="button" data-lo-load="${index}" title="${L('불러오기', 'Load')}">${raw(escape(item.name))}</button><button type="button" class="lo-saved-delete" data-lo-delete="${index}" aria-label="${L('지우기', 'Delete')}" title="${L('지우기', 'Delete')}">${icon('close', 12)}</button></span>`)
+      ? prefs.saved.map((item, index) => html`<span class="lo-saved-chip"><button type="button" data-lo-load="${index}" title="${L('불러오기', 'Load')} · ${raw(escape(item.name))}">${raw(escape(item.name))}</button><button type="button" class="lo-saved-delete" data-lo-delete="${index}" aria-label="${L('지우기', 'Delete')} · ${raw(escape(item.name))}" title="${L('지우기', 'Delete')}">${icon('close', 12)}</button></span>`)
       : html`<small class="faint" title="${L('이름을 적고 저장하면 이 기기에 남습니다.', 'Name a loadout and save it to keep it on this device.')}">${L('저장한 로드아웃 없음', 'No saved loadouts')}</small>`}</div>
   </div>`;
 }
@@ -510,21 +588,23 @@ function openOwned() {
       <p class="muted">${L('가진 전쟁 채권과 장비를 체크하세요. \'보유 장비만\'을 켜면 고르기 목록, 교체 후보, 무작위 생성에 체크한 것만 나옵니다. 기본 지급 장비와 함선 모듈 스트라타젬은 늘 나옵니다. 이 기기에만 저장됩니다.', 'Tick the warbonds and gear you own. With \'Owned gear only\' on, the pick lists, swap suggestions and Random use only what is ticked. Starter gear and ship module stratagems always show. Kept on this device only.')}</p>
       <div class="lo-owned-actions"><button type="button" class="button small" data-owned-all>${L('모두 체크', 'Tick all')}</button><button type="button" class="button small ghost" data-owned-none>${L('모두 해제', 'Untick all')}</button></div>
       <div id="lo-owned-list">${ownedList()}</div>
-    </div>`, { label: L('보유 항목', 'Owned gear') });
+    </div>`, { transient: true, label: L('보유 항목', 'Owned gear') });
   const box = $('.lo-owned', $('#sheet'));
-  const save = () => { writeStore(KEYS.owned, [...prefs.owned]); env.onChange(); };
+  const apply = (keys, checked) => {
+    changeChecks('owned', keys, checked);
+    // Reflect edits from other tabs without replacing the focused control.
+    for (const input of $$('[data-owned]:enabled', box)) input.checked = prefs.owned.has(input.dataset.owned);
+    env.onChange();
+  };
   box.addEventListener('change', event => {
     const id = event.target.dataset?.owned;
     if (!id) return;
-    if (event.target.checked) prefs.owned.add(id); else prefs.owned.delete(id);
-    save();
+    apply([id], event.target.checked);
   });
   box.addEventListener('click', event => {
     const all = event.target.closest('[data-owned-all]'), none = event.target.closest('[data-owned-none]');
     if (!all && !none) return;
-    prefs.owned = new Set(all ? ownedKeys() : []);
-    render($('#lo-owned-list', box), ownedList());
-    save();
+    apply(ownedKeys(), Boolean(all));
   });
 }
 
@@ -842,9 +922,18 @@ export async function renderLoadout(panel, options) {
   const faction = factions.find(f => f.id === env.loadout.f);
   const combatPicked = ['p', 's', 'g'].some(key => env.loadout[key]) || env.loadout.st.some(Boolean);
   const anyPicked = combatPicked || Boolean(env.loadout.ar);
+  const draft = panel.querySelector?.('#lo-save-name')?.value ?? '';
   // Swap suggestions stay within owned gear while 'owned gear only' is on.
-  const result = combatPicked ? core.loadoutView(env.loadout, faction.id, { shieldCleared: true, allowed: available }) : null;
-  lastView = { faction, result };
+  const { p, s, g, st } = env.loadout;
+  // Pinning, saving a name or changing armor does not affect enemy coverage.
+  // changeChecks replaces the owned set even if storage is unavailable.
+  const key = JSON.stringify([p, s, g, st, faction.id]);
+  const owned = prefs.ownedOnly ? prefs.owned : null;
+  if (!lastView || key !== lastView.key || owned !== lastView.owned) {
+    const result = combatPicked ? core.loadoutView(env.loadout, faction.id, { shieldCleared: true, allowed: available }) : null;
+    lastView = { key, owned, faction, result };
+  }
+  const { result } = lastView;
   render(panel, html`
     <section class="panel lo-builder">
       <div class="lo-slots">${SLOTS.map(slotTile)}</div>
@@ -859,7 +948,7 @@ export async function renderLoadout(panel, options) {
         <button type="button" class="button small ghost" data-lo-reset ${anyPicked ? '' : 'disabled'}>${L('비우기', 'Clear')}</button>
       </div>
       <div class="lo-actions lo-tools">
-        ${savedBar(anyPicked)}
+        ${savedBar(anyPicked, draft)}
         <span style="flex:1"></span>
         <button type="button" class="button small" data-lo-image ${anyPicked ? '' : 'disabled'}>${icon('image', 16)} ${L('이미지 저장', 'Save image')}</button>
         <button type="button" class="button small" data-lo-share ${anyPicked ? '' : 'disabled'}>${icon('arrow', 16)} ${L('로드아웃 링크 복사', 'Copy loadout link')}</button>
@@ -888,6 +977,9 @@ function bind(panel) {
   }
   if (panel.dataset.bound) return;
   panel.dataset.bound = '1';
+  panel.addEventListener('input', event => {
+    if (event.target.id === 'lo-save-name') event.target.form.querySelector('button[type="submit"]').textContent = saveLabel(event.target.value);
+  });
   panel.addEventListener('change', event => {
     if (!env) return;
     if (event.target.matches('[data-lo-owned-only]')) { prefs.ownedOnly = event.target.checked; writeStore(KEYS.ownedOnly, prefs.ownedOnly); env.onChange(); }
@@ -900,7 +992,7 @@ function bind(panel) {
   panel.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target || !env) return;
-    const slot = SLOTS.find(item => item.key === (target.dataset.slot || target.dataset.clear || target.dataset.fixSlot));
+    const slot = SLOTS.find(item => item.key === (target.dataset.slot || target.dataset.clear || target.dataset.fixSlot || target.dataset.pin));
     if (target.dataset.slot) openPicker(slot);
     else if (target.dataset.clear) setSlot(slot, '');
     else if (target.dataset.fixSlot) setSlot(slot, target.dataset.fixId);
@@ -908,18 +1000,18 @@ function bind(panel) {
     else if (target.hasAttribute('data-lo-reset')) { remember(); Object.assign(env.loadout, { p: '', s: '', g: '', ar: '', st: ['', '', '', ''] }); env.onChange(); }
     else if (target.hasAttribute('data-lo-undo')) undo();
     else if (target.hasAttribute('data-lo-random')) return rollRandom();
-    else if (target.dataset.pin) { if (pins.has(target.dataset.pin)) pins.delete(target.dataset.pin); else pins.add(target.dataset.pin); renderLoadout(panelEl, env); }
+    else if (target.dataset.pin) togglePin(slot, target);
     else if (target.dataset.loDetail) env.showDetail?.(target.dataset.loDetail);
     else if (target.dataset.loWarbond) env.showWarbond?.(target.dataset.loWarbond);
     else if (target.dataset.loLoad) { const item = prefs.saved[Number(target.dataset.loLoad)]; if (item) loadSaved(item); }
     else if (target.dataset.loDelete) deleteSaved(Number(target.dataset.loDelete));
+    else if (target.hasAttribute('data-lo-restore') && savedUndo && commitSaved(savedUndo.items)) {
+      renderLoadout(panelEl, env);
+      env.ctx.toast(L('저장 목록을 복구했습니다.', 'Saved loadouts restored.'));
+    }
     else if (target.hasAttribute('data-lo-owned')) openOwned();
     else if (target.hasAttribute('data-lo-image') && lastView) saveImage(lastView.faction, lastView.result).catch(() => env.ctx.toast(L('그림을 만들지 못했습니다.', 'Could not make the picture.')));
     else if (target.dataset.loJump) $(`[data-lo-enemy="${CSS.escape(target.dataset.loJump)}"]`, panel)?.closest('article')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    else if (target.hasAttribute('data-lo-share')) {
-      const fallback = () => env.ctx.toast(L('주소창의 링크를 복사해 공유하세요.', 'Copy the link from the address bar to share it.'));
-      if (!navigator.clipboard?.writeText) return fallback();
-      navigator.clipboard.writeText(location.href).then(() => env.ctx.toast(L('로드아웃 링크를 복사했습니다.', 'Loadout link copied.')), fallback);
-    }
+    else if (target.hasAttribute('data-lo-share')) return copyPageLink(env.ctx.toast, L('로드아웃 링크를 복사했습니다.', 'Loadout link copied.'));
   });
 }

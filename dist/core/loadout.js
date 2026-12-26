@@ -116,7 +116,7 @@ function answers(enemy, slot, options) {
   return compareAttacks(enemy, entries, { ...options, ...LOADOUT_OPTIONS, fireMult: enemyFireMult[enemy?.id], ignition: ignitionOf(enemy?.id) })
     .entries.map(answer => inCalls(formatAnswer(answer, slot))).sort(rank);
 }
-function bestVerifiedFor(enemy, weapons, slot, options) {
+function bestVerifiedFor(enemy, weapons, options) {
   const enemyOpts = { ...options, _readonly: true, fireMult: enemyFireMult[enemy?.id], ignition: ignitionOf(enemy?.id) };
   const winners = [];
   for (const weapon of weapons) {
@@ -183,27 +183,28 @@ export function loadoutCoverage(loadout, factionId, options = {}) {
 function suggestFixesFrom(value, coverage, options = {}) {
   const requested = options.limit ?? options.maxPerSlot ?? 3;
   const limit = Number.isInteger(requested) ? Math.max(0, Math.min(requested, 20)) : 3;
-  const slots = [...personalSlots.map(slot => ({ slot, slotIndex: null, current: value[slot] })),
-    ...value.stratagems.map((current, slotIndex) => ({ slot: 'stratagems', slotIndex, current }))];
-  const carried = new Set(value.stratagems.filter(Boolean));
+  if (!limit || !coverage.gaps.length) return coverage.gaps.map(({ enemyId, enemyName }) => ({ enemyId, enemyName, replacements: [] }));
+  // Eligibility depends on the loadout, not on the enemy currently being checked.
   const allowed = typeof options.allowed === 'function' ? options.allowed : () => true;
+  const slots = [...personalSlots.map(slot => ({
+    slot, current: value[slot], candidates: personalByCategory[slot].filter(w => w.id !== value[slot] && allowed(w.id)),
+  })), ...value.stratagems.map((current, slotIndex) => ({ slot: 'stratagems', slotIndex, current }))];
+  const carried = new Set(value.stratagems.filter(Boolean));
   const stratagemPool = supportWeapons.filter(w => !carried.has(w.id) && allowed(w.id));
   const cloneWinner = (enemy, answer, slot, current) => {
     const fresh = compareAttacks(enemy, [{ weaponId: answer.weaponId, modeId: answer.modeId }], { ...options, fireMult: enemyFireMult[enemy?.id], ignition: ignitionOf(enemy?.id) }).entries[0];
     return { ...formatAnswer(fresh, slot), replaces: current || null };
   };
   return coverage.gaps.map(gap => {
-    if (!limit) return { enemyId: gap.enemyId, enemyName: gap.enemyName, replacements: [] };
     // All four stratagem slots share the exact same candidate pool; evaluate it once per gap.
-    const stratagemTop = bestVerifiedFor(gap.enemy, stratagemPool, { slot: 'stratagems', slotIndex: 0 }, options).slice(0, limit);
+    const stratagemTop = bestVerifiedFor(gap.enemy, stratagemPool, options).slice(0, limit);
     return {
       enemyId: gap.enemyId, enemyName: gap.enemyName,
       replacements: slots.flatMap(slot => {
         if (slot.slot === 'stratagems') {
           return stratagemTop.map(answer => cloneWinner(gap.enemy, answer, { slot: 'stratagems', slotIndex: slot.slotIndex, weaponId: answer.weaponId }, slot.current));
         }
-        const candidates = personalByCategory[slot.slot].filter(w => w.id !== slot.current && allowed(w.id));
-        return bestVerifiedFor(gap.enemy, candidates, { slot: slot.slot, slotIndex: null }, options)
+        return bestVerifiedFor(gap.enemy, slot.candidates, options)
           .slice(0, limit)
           .map(answer => cloneWinner(gap.enemy, answer, { slot: slot.slot, slotIndex: null, weaponId: answer.weaponId }, slot.current));
       }),

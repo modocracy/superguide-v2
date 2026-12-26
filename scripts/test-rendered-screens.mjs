@@ -86,6 +86,8 @@ const charged = tableRows(compare('anti-materiel', 'machine-gun', 'epoch'));
 assert.doesNotMatch(charged[0], /class="best"/, '450 does not beat the whole 400~800 range');
 assert.doesNotMatch(tableRows(compare('machine-gun', 'epoch', 'flamethrower'))[2], /class="best"/, 'AP 4 does not beat AP 4~5');
 assert.match(tableRows(compare('anti-materiel', 'machine-gun'))[0], /class="best">450/);
+assert.doesNotMatch(tableRows(compare('machine-gun', 'anti-materiel', 'hellbomb'))[0], /class="best"/, 'a blank direct damage cell stops ranking the entire row');
+assert.doesNotMatch(compare('machine-gun', 'autocannon'), /(?:범위|Area)<\/small>(?:미확인|Unverified)/, 'do not invent an area for a rifle with no listed range');
 assert.match(charged[0], /400~800/);
 assert.match(charged[2], /AP 4~5/);
 assert.doesNotMatch(charged[3], /충전량|Varies with charge/);
@@ -94,19 +96,37 @@ assert.ok(blasts[0].startsWith(english ? 'Blast damage' : '폭발 피해'));
 // Every blast item has an inner radius now (the Stone Burner's is 40 m, the same as its outer one), so its full-damage 40 m wins.
 assert.match(blasts[2], /class="best">40m/, 'full-damage radii compare');
 assert.doesNotMatch(tableRows(compare('laser-cannon', 'machine-gun'))[3], /1,?000m/);
+{
+  const { renderModules } = await import('../dist/ui/views/ship-modules.js');
+  const panel = {};
+  renderModules(panel, { state: {} });
+  check('arsenal/modules', panel.innerHTML);
+  assert.equal(panel.innerHTML.match(/data-plan-section/g).length, 6);
+  renderModules(panel, { state: { plan: 'hangar:2-4', q: 'MG-43' } });
+  check('arsenal/modules/plan', panel.innerHTML);
+  assert.match(panel.innerHTML, /class="module-planner panel" open/);
+  assert.match(panel.innerHTML, /id="module-donation-access-license"/, 'find modules by affected stratagem code');
+  assert.doesNotMatch(panel.innerHTML, /id="module-nuclear-radar"/);
+  assert.match(panel.innerHTML, english ? /2 upgrades/ : /업그레이드 2개/);
+}
 await visit('gear', 'gear-armor');
 for (const armor of armors) check(armor.id, armorDetail(armor));
 await visit('gear', 'gear-boosters');
 const panel = {};
 renderBoosters(panel, { state: {} });
 check('boosters', panel.innerHTML);
+renderBoosters(panel, { state: { q: english ? '생명력 증진' : 'Vitality Enhancement' } });
+check('boosters/search', panel.innerHTML);
+assert.match(panel.innerHTML, /id="booster-vitality-enhancement"/);
+renderBoosters(panel, { state: { focus: 'stamina-enhancement', q: 'no_such_booster' } });
+assert.match(panel.innerHTML, /id="booster-stamina-enhancement" data-focus/, 'a direct booster link takes priority over an old filter');
 await visit('warbonds');
 check('cards', listContent());
 check('latest', latestBanner());
 await visit('warbond-sheet');
 for (const bond of warbonds) check(bond.id, detailContent(bond));
 await visit('superstore');
-const container = {};
+const container = { addEventListener() {} };
 store(container);
 check('store', container.innerHTML);
 // Run every tactical map through the same mount/update entry points as a shared link.
@@ -154,6 +174,207 @@ for (const [index, item] of order.entries()) {
     check(item.id + '/' + v, detail);
   }
 }
+
+// Opening the faction tab must give the first guide its own Back destination.
+await visit('factions');
+{
+  const factions = await import('../dist/ui/views/factions.js');
+  const { factionGuides } = await import('../dist/data/faction-data.js');
+  const body = {};
+  let first;
+  const root = { addEventListener() {}, contains: () => false, querySelector: () => body };
+  factions.mount(root, { replace: route => { first = route; } });
+  factions.update({ id: null });
+  assert.equal(first.id, factionGuides[0].id);
+  for (const guide of factionGuides) {
+    factions.update({ id: guide.id });
+    assert.ok(body.innerHTML.includes(`data-guide="${guide.id}" aria-pressed="true"`));
+    check('factions/' + guide.id, body.innerHTML);
+  }
+  factions.update(first);
+  assert.ok(body.innerHTML.includes(`data-guide="${first.id}" aria-pressed="true"`));
+}
+await visit('enemy', 'enemy-extra');
+{
+  const enemyView = await import('../dist/ui/views/enemy.js');
+  const nodes = {}, handlers = {};
+  const el = key => nodes[key] ??= {
+    addEventListener(type, handler) { handlers[key + type] = handler; },
+    setAttribute(name, value) { this[name] = value; }, classList: { toggle() {} },
+    getBoundingClientRect: () => ({ top: 0 }),
+  };
+  const root = { addEventListener() {}, querySelector: el, querySelectorAll: () => [] };
+  const ctx = { route: { view: 'enemy' }, replace(route) { this.route = route; } };
+  const saved = { addEventListener: globalThis.addEventListener, requestAnimationFrame: globalThis.requestAnimationFrame, document };
+  try {
+    globalThis.document = { ...document, addEventListener() {}, querySelector: el };
+    globalThis.addEventListener = () => {};
+    globalThis.requestAnimationFrame = () => {};
+    enemyView.mount(root, ctx);
+    check('enemy/picker', root.innerHTML);
+    const open = (id, query = {}) => { ctx.route = { view: 'enemy', id, query }; enemyView.update(ctx.route); };
+    open('charger', { f: 'terminid', q: '차저' });
+    assert.equal(el('#enemy-q').value, '차저');
+    assert.match(el('#enemy-list').innerHTML, /data-enemy="charger"/);
+    el('#enemy-q').value = 'Charger';
+    handlers['#enemy-qinput']();
+    assert.equal(ctx.route.query.q, 'Charger');
+    assert.equal(ctx.route.query.f, 'terminid');
+    // Let the extra panels load before checking a different enemy.
+    await import('../dist/ui/views/enemy-extra.js');
+    await new Promise(resolve => setImmediate(resolve));
+    const first = el('#enemy-ranking').innerHTML;
+    for (const enemy of enemies) {
+      for (const g of ['support', 'primary', 'secondary', 'throwable']) {
+        open(enemy.id, { g });
+        const ranking = el('#enemy-ranking').innerHTML;
+        assert.ok(ranking.includes(`data-group-pick="${g}" aria-pressed="true"`));
+        check(`enemy/rank/${enemy.id}/${g}`, ranking);
+      }
+      check('enemy/' + enemy.id, el('#enemy-top').innerHTML);
+      check('enemy/extra/' + enemy.id, el('#enemy-extra-panels').innerHTML);
+    }
+    open('charger');
+    assert.equal(el('#enemy-ranking').innerHTML, first, 'revisiting after cache eviction preserves the ranking');
+    assert.equal(el('#enemy-q').value, '');
+    assert.equal(el('#enemy-list').innerHTML.match(/data-enemy="/g).length, enemies.length);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  }
+}
+// Demolition links, mission names and live filtering share one lookup view.
+await visit('demolition');
+{
+  const demo = await import('../dist/ui/views/demolition.js');
+  const fields = {};
+  const input = id => fields[id] ??= { value: '', addEventListener(type, fn) { this[type] = fn; } };
+  const root = { addEventListener(type, fn) { this[type] = fn; }, querySelector: input, querySelectorAll: () => [] };
+  const click = dataset => root.click({ target: { closest: () => ({ dataset }) } });
+  globalThis.document.addEventListener = () => {};
+  const frame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => {};
+  let last;
+  try {
+    demo.mount(root, { replace: route => { last = route.query; } });
+    check('demolition', root.innerHTML);
+    demo.update({ query: {} });
+    check('demolition/lookup', input('#demo-body').innerHTML);
+    const list = input('#demo-structures'), result = input('#demo-result');
+    assert.equal(list.innerHTML.match(/data-structure="/g).length, structures.length);
+    for (const item of structures) {
+      demo.update({ query: { s: item.id } });
+      check('demolition/' + item.id, result.innerHTML);
+    }
+    const q = english ? 'Destroy Rogue Research Station' : '불법 연구소 파괴하기';
+    demo.update({ query: { s: 'research', q } });
+    assert.equal(input('#demo-structure-q').value, q);
+    assert.match(list.innerHTML, /data-structure="research" aria-current="true"/);
+    assert.equal(result.hidden, false);
+    const type = value => input('#demo-structure-q').input({ target: { value } });
+    type('no_such_structure');
+    assert.equal(last.q, 'no_such_structure');
+    assert.doesNotMatch(list.innerHTML, /data-structure=/);
+    assert.equal(result.hidden, true, 'no stale verdict after a failed lookup');
+    type('');
+    assert.equal(result.hidden, false, 'clearing the query reveals the selection');
+    for (const [by, query, selector, target] of [
+      ['weapon', '500', '#demo-weapons', 'data-weapon='],
+      ['gear', 'Thermite', '#demo-gear', 'data-gear='],
+    ]) {
+      demo.update({ query: { by, q: query } });
+      assert.ok(input(selector).innerHTML.includes(target), by + ' query restores filtered tiles');
+      check('demolition/' + by, input('#demo-body').innerHTML);
+    }
+    // Gear and stratagem modes can have unrelated IDs or share one like "charged".
+    // Switching lookups must not silently change the verdict or the link to it.
+    demo.update({ query: { w: 'epoch', m: 'charged', q: 'Epoch' } });
+    click({ by: 'gear' });
+    input('#demo-gear-q').input({ target: { value: 'Halt' } });
+    click({ gear: 'halt' });
+    click({ modePick: 'stun' });
+    click({ by: 'weapon' });
+    assert.equal(last.w, 'epoch');
+    assert.equal(last.q, 'Epoch');
+    assert.equal(last.m, 'charged');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="charged" aria-pressed="true"/);
+    click({ by: 'structure' });
+    assert.equal(last.m, undefined);
+    click({ by: 'gear' });
+    assert.equal(last.g, 'halt');
+    assert.equal(last.q, 'Halt');
+    assert.equal(last.m, 'stun');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="stun" aria-pressed="true"/);
+    demo.update({ query: { g: 'halt', m: 'charged', q: 'Halt' } });
+    assert.equal(last.g, 'halt');
+    assert.equal(last.q, 'Halt');
+    assert.ok(!last.m, 'strip an unsupported mode from a copied URL');
+    assert.match(result.innerHTML, /data-mode-pick="flechette" aria-pressed="true"/);
+    input('#demo-gear-q').input({ target: { value: '' } });
+    click({ gear: 'purifier' });
+    click({ by: 'weapon' });
+    assert.equal(last.m, 'charged');
+    click({ by: 'gear' });
+    assert.ok(!last.m, 'changing the selected gear resets just that mode');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="uncharged" aria-pressed="true"/);
+  } finally {
+    if (frame) globalThis.requestAnimationFrame = frame; else delete globalThis.requestAnimationFrame;
+  }
+}
+// A link from search must open the right tab and reveal its target. The clock
+// filters update rows only, so a Korean IME keeps the same input element.
+await visit('planets');
+const planets = await import('../dist/ui/views/planets.js');
+const { planetTabs } = await import('../dist/core/planet-tabs.js');
+const { planetTimeScales } = await import('../dist/data/planet-time.js');
+const { biomes } = await import('../dist/data/planets.js');
+const nodes = {}, listeners = {};
+let timeRoute;
+const planetRoot = {
+  querySelectorAll: () => [],
+  querySelector: selector => {
+    if (selector.startsWith('#biome-') || selector.startsWith('#planet-') && selector !== '#planet-body') return null;
+    return nodes[selector] ??= {};
+  },
+  addEventListener(type, handler) { listeners[type] = handler; },
+};
+planets.mount(planetRoot, { replace(route) { timeRoute = route; } });
+check('planet navigation', planetRoot.innerHTML);
+const planetBody = () => nodes['#planet-body'].innerHTML;
+const clockTable = () => nodes['.time-table tbody'].innerHTML;
+const clockCount = () => clockTable().match(/<tr\b/g)?.length ?? 0;
+for (const [tab] of planetTabs) {
+  planets.update({ query: { tab } });
+  check('planets/' + tab, planetBody());
+}
+planets.update({ query: { tab: 'time' } });
+assert.equal(clockCount(), planetTimeScales.length);
+check('planet clocks', clockTable());
+planets.update({ query: { tab: 'time', reverse: '1', sort: 'desc', sector: 'not-a-sector' } });
+assert.equal(clockCount(), planetTimeScales.filter(item => item.rate < 0).length);
+assert.match(planetBody(), /aria-sort="descending"/);
+assert.equal((clockTable().match(/data-reverse/g) ?? []).length, clockCount());
+planets.update({ query: { tab: 'time', sector: "L'estrade" } });
+const inSector = biomes.flatMap(b => b.planets).filter(p => p.sectorEn === "L'estrade");
+assert.equal(clockCount(), inSector.length);
+const controls = planetBody();
+listeners.input({ target: { id: 'time-search', value: '나비 VII' } });
+assert.equal(clockCount(), 1);
+assert.equal(controls, planetBody());
+assert.equal(timeRoute.query.sector, "L'estrade");
+assert.equal(timeRoute.query.q, '나비 VII');
+assert.match(clockTable(), /tab=biomes&amp;b=volcanic-jungle&amp;planet=NAVI\+VII/);
+listeners.input({ target: { id: 'time-search', value: 'zzznotaplanet' } });
+assert.equal(clockCount(), 0);
+assert.equal(nodes['#time-empty'].hidden, false);
+assert.equal(nodes['#time-list'].hidden, true);
+planets.update({ query: { tab: 'biomes', b: 'volcanic-jungle', planet: 'NAVI VII' } });
+assert.match(planetBody(), /class="biome-planets" open/);
+assert.match(planetBody(), english ? /<mark>[^]*?NAVI VII/ : /<mark>[^]*?나비 VII/);
+assert.match(planetBody(), /tab=time&amp;q=NAVI\+VII/);
+planets.update({ query: { tab: 'biomes', b: 'invalid', planet: 'NAVI VII' } });
+assert.doesNotMatch(planetBody(), /<mark>/);
 
 await visit('gear', 'gear-loadout');
 globalThis.document = { addEventListener() {} };

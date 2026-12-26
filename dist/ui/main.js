@@ -1,7 +1,7 @@
 // App shell: hash router, navigation, shared sheet/palette/toast.
 import { parseRoute, formatRoute, TAB_OF } from '../core/route.js';
 import { lang, L } from '../core/i18n.js';
-import { $, $$, icon, render, html } from './dom.js';
+import { $, $$, icon, render, html, reloadPrompt, canPrefetch } from './dom.js';
 import { initAnalytics } from './analytics.js';
 import { loadBlastData } from '../core/blast-data.js';
 
@@ -29,7 +29,7 @@ const NEEDS_BLAST = new Set(['enemy', 'factions']);
 const blastFor = view => (NEEDS_BLAST.has(view) ? loadBlastData() : null);
 let blastIdle = false;
 const prefetchBlast = () => {
-  if (blastIdle) return;
+  if (blastIdle || !canPrefetch()) return;
   blastIdle = true;
   const start = () => loadBlastData().catch(() => { blastIdle = false; });
   if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 8000 }); else setTimeout(start, 2000);
@@ -59,11 +59,11 @@ if (lang === 'en') {
 }
 function switchLanguage() {
   const next = lang === 'en' ? 'ko' : 'en';
-  try { localStorage.setItem(LANG_KEY, next); } catch {}
+  let saved = false;
+  try { localStorage.setItem(LANG_KEY, next); saved = localStorage.getItem(LANG_KEY) === next; } catch {}
   const url = new URL(location.href);
-  // The address always changes (?lang=en is added or removed), so this reloads
-  // the page in the other language on the same screen.
-  if (next === 'en') url.searchParams.set('lang', 'en'); else url.searchParams.delete('lang');
+  // Without storage an English browser would immediately pick English again.
+  if (next === 'en' || !saved) url.searchParams.set('lang', next); else url.searchParams.delete('lang');
   location.assign(url);
 }
 
@@ -79,12 +79,11 @@ let onSheetCollapse = null;
 // outside a route change, pushes an entry with the same address; Back pops it and closes the sheet, any other close pops
 // it and keeps the address the sheet closed with (a pick made in it, like the loadout's, stays). A sheet a route opens,
 // at once or after loading (item details, an armor set, an outpost), already has its entry and pushes none.
-const USER_EVENTS = new Set(['click', 'keydown', 'keyup', 'pointerup', 'touchend', 'change', 'input', 'submit']);
-let routing = false;        // true while handle() hands a route to its view
 let sheetMark = 0;          // the entry the open sheet pushed, 0 when none
+let sheetParent = '', sheetEdit = '';
 let closingByRoute = false; // the sheet closes because the view changed: its entry stays
-// An async action may finish after the input event. Explicitly mark its sheet as
-// transient when the action has no history entry of its own.
+// The caller knows whether there is a route. This works after an async import
+// and in browsers that do not expose the non-standard window.event.
 export function openSheet(content, { wide = false, expanded = false, onClose = null, onCollapse = null, label = '', keepScroll = false, transient = false } = {}) {
   const scrollTop = keepScroll ? sheetBody.scrollTop : 0;
   render(sheetBody, content);
@@ -92,11 +91,16 @@ export function openSheet(content, { wide = false, expanded = false, onClose = n
   sheet.classList.toggle('expanded', expanded);
   sheet.classList.remove('split');
   if (label) sheet.setAttribute('aria-label', label);
+  else sheet.removeAttribute('aria-label');
+  if ($('#sheet-title', sheetBody)) sheet.setAttribute('aria-labelledby', 'sheet-title');
+  else sheet.removeAttribute('aria-labelledby');
   onSheetClose = onClose;
   onSheetCollapse = onCollapse;
   if (!sheet.open) {
     closingByRoute = false; // a close the view switch started is over once a sheet opens again
-    sheetMark = !routing && (transient || USER_EVENTS.has(window.event?.type)) ? Date.now() : 0;
+    sheetMark = transient ? Date.now() : 0;
+    sheetParent = location.hash;
+    sheetEdit = '';
     if (sheetMark) history.pushState({ sheetMark }, '');
     sheet.showModal();
   }
@@ -117,13 +121,20 @@ document.addEventListener('click', event => {
   ctx.go(route, { replace: true });
 });
 window.addEventListener('popstate', () => {
-  if (sheet.open && sheetMark && history.state?.sheetMark !== sheetMark) { sheetMark = 0; sheet.close(); }
+  if (!sheet.open || !sheetMark || history.state?.sheetMark === sheetMark) return;
+  // Back can dismiss the picker halfway through filling the four slots. Keep
+  // its edits on the parent entry before hashchange reads the previous list.
+  if (sheetEdit && location.hash === sheetParent) history.replaceState(history.state, '', sheetEdit);
+  sheetMark = 0;
+  sheet.close();
 });
 // The dialog fires 'close' a moment after close(). When a view switch closes the sheet, the next
 // view may already have reopened it with its own handler by then: an event that arrives while the
 // sheet is open belongs to the earlier sheet and must not run the new handler.
 const sheetClosed = () => {
   if (sheet.open) return;
+  const notice = $('#toast', sheet);
+  if (notice) document.body.append(notice);
   const mark = sheetMark, byRoute = closingByRoute;
   sheetMark = 0; closingByRoute = false;
   const done = onSheetClose; onSheetClose = null; done?.();
@@ -153,6 +164,9 @@ sheet.addEventListener('click', event => {
 let toastTimer;
 export function toast(message) {
   const box = $('#toast');
+  // A modal makes the rest of the document inert, including a body-level toast.
+  const host = sheet.open ? sheet : document.body;
+  if (box.parentElement !== host) host.append(box);
   box.textContent = message; box.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { box.hidden = true; }, 3200);
 }
@@ -172,7 +186,10 @@ export const ctx = {
   replace(route) {
     const hash = formatRoute(route);
     // Keep navigation metadata when a view replaces filters or an open item.
-    if (hash !== location.hash) history.replaceState(history.state, '', hash);
+    if (hash !== location.hash) {
+      if (sheetMark && history.state?.sheetMark === sheetMark) sheetEdit = hash;
+      history.replaceState(history.state, '', hash);
+    }
     current.route = parseRoute(hash);
   },
   get route() { return current.route; },
@@ -206,9 +223,11 @@ async function handle() {
     onSheetClose = null;
     if (sheet.open) closingByRoute = true;
     closeSheet();
-    render(root, html`<div class="empty"><h2>${L('화면을 불러오지 못했습니다', 'This screen could not be loaded')}</h2><p>${L('연결을 확인한 뒤 새로 고침해 주세요.', 'Check your connection and reload the page.')}</p></div>`);
+    render(root, reloadPrompt(L('화면을 불러오지 못했습니다. 연결을 확인한 뒤 새로 고침해 주세요.', 'This screen could not be loaded. Check your connection and reload the page.')));
     document.documentElement.setAttribute('data-i18n-ready', '');
-    current = { view: null, module: null, route: null };
+    // Late work from the previous view checks ctx.route.view before updating its DOM.
+    // Keep the requested route readable, but clear the mounted view so a return remounts it.
+    current = { view: null, module: null, route };
     throw error;
   } finally {
     if (visit === navigation) root.removeAttribute('aria-busy');
@@ -226,13 +245,11 @@ async function handle() {
     // A fresh container per visit, so a view's listeners never pile up.
     const container = document.createElement('div');
     root.replaceChildren(container);
-    routing = true;
-    try { module.mount(container, ctx); } finally { routing = false; }
+    module.mount(container, ctx);
     window.scrollTo({ top: 0 });
     track(route.view);
   }
-  routing = true;
-  try { module.update(route); } finally { routing = false; }
+  module.update(route);
   prefetchBlast();
 }
 window.addEventListener('hashchange', () => handle().catch(console.error));
@@ -309,6 +326,7 @@ document.addEventListener('click', event => {
   // The skip link must move focus, not change the routed hash.
   if (event.target.closest('.skip')) { event.preventDefault(); root.focus(); return; }
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if (action === 'reload') location.reload();
   if (action === 'palette') openPalette();
   if (action === 'method') {
     const visit = navigation, hash = location.hash;
@@ -327,13 +345,15 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (event.isComposing || event.keyCode === 229) return;
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-  if ((event.key === 'k' && (event.ctrlKey || event.metaKey)) || (event.key === '/' && !typing && !document.querySelector('dialog[open]'))) {
+  if ((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) || (event.key === '/' && !typing && !document.querySelector('dialog[open]'))) {
     event.preventDefault(); openPalette();
   }
   // Esc empties a page search box in every browser (user request 2026-12-08), as Chrome does by itself; an empty box
   // lets Esc through. The palette's own box closes the palette instead.
   const box = event.target;
-  if (event.key === 'Escape' && box.matches?.('input[type="search"]') && box.id !== 'palette-input' && box.value) {
+  if (event.key === 'Escape' && box.id === 'palette-input') {
+    event.preventDefault(); paletteDialog.close();
+  } else if (event.key === 'Escape' && box.matches?.('input[type="search"]') && box.value) {
     event.preventDefault();
     box.value = '';
     box.dispatchEvent(new Event('input', { bubbles: true }));
@@ -346,30 +366,68 @@ if (document.modelContext?.registerTool) import('./agent-tool.js').then(module =
 // The search loads its data on first use. On a phone that took about two seconds with nothing on
 // screen (user report 2026-12-08): the box now opens at once with a loading line, typing already allowed, and the
 // download starts when a finger or pointer reaches a search button, a moment before the tap.
-let palette, paletteReady = false;
-const loadPalette = () => palette ||= import('./palette.js').then(module => module.createPalette(ctx));
+const paletteDialog = $('#palette');
+const paletteInput = $('#palette-input');
+let palette, paletteMark = 0;
+// Search is a temporary history entry. Choosing a result uses that entry so
+// one Back returns to the screen the visitor was searching from.
+function chooseResult(route) {
+  if (formatRoute(route) === location.hash) return;
+  paletteMark = 0;
+  if (sheetMark && sheetMark === history.state?.sheetMark) {
+    // Return past both temporary entries. The sheet's popstate handler first
+    // applies any picks to the parent, then Back from the result can restore them.
+    const parent = sheetEdit || sheetParent;
+    onSheetClose = null;
+    window.addEventListener('popstate', () => {
+      if (location.hash === parent) ctx.go(route);
+    }, { once: true });
+    history.go(-2);
+  } else {
+    ctx.go(route, { replace: true });
+  }
+}
+const loadPalette = () => palette ||= import('./palette.js').then(module => module.createPalette({ go: chooseResult }));
 const warmPalette = event => {
-  if (!event.target.closest?.('[data-action="palette"]')) return;
+  if (palette || !event.target.closest?.('[data-action="palette"]') || !canPrefetch()) return;
   loadPalette().catch(() => { palette = null; });
 };
 for (const type of ['pointerover', 'touchstart', 'focusin']) document.addEventListener(type, warmPalette, { passive: true });
-async function openPalette() {
-  const dialog = $('#palette');
-  const waiting = !paletteReady;
-  if (waiting && !dialog.open) {
-    $('#palette-input').value = '';
-    render($('#palette-results'), html`<li class="none">${L('검색을 불러오는 중…', 'Loading search…')}</li>`);
-    dialog.showModal();
-    $('#palette-input').focus();
+paletteDialog.addEventListener('click', event => {
+  if (event.target === paletteDialog || event.target.closest('[data-palette-close]')) paletteDialog.close();
+});
+paletteDialog.addEventListener('close', () => {
+  if (paletteDialog.open || !paletteMark) return;
+  const pop = history.state?.paletteMark === paletteMark;
+  paletteMark = 0;
+  if (pop) history.back();
+});
+window.addEventListener('popstate', () => {
+  if (paletteDialog.open && history.state?.paletteMark !== paletteMark) {
+    paletteMark = 0;
+    paletteDialog.close();
+  } else if (!paletteDialog.open && history.state?.paletteMark) {
+    openPalette(history.state.paletteMark);
   }
+});
+async function openPalette(restoredMark = 0) {
+  if (paletteDialog.open) { paletteInput.focus(); return; }
+  const mark = paletteMark = restoredMark || Date.now();
+  if (!restoredMark) {
+    history.pushState({ ...history.state, paletteMark: mark }, '');
+    paletteInput.value = '';
+  }
+  paletteInput.removeAttribute('aria-activedescendant');
+  render($('#palette-results'), html`<li class="none" role="status">${L('검색을 불러오는 중…', 'Loading search…')}</li>`);
+  paletteDialog.showModal();
+  paletteInput.focus();
   try {
     const ready = await loadPalette();
-    paletteReady = true;
-    // Closed while it loaded: leave it closed.
-    if (!waiting || dialog.open) ready.open();
+    if (mark === paletteMark && paletteDialog.open) ready.open();
   } catch (error) {
     palette = null;
-    dialog.close();
+    if (mark !== paletteMark || !paletteDialog.open) return;
+    paletteDialog.close();
     toast(L('검색을 불러오지 못했습니다. 연결을 확인해 주세요.', 'Search could not be loaded. Check your connection.'));
     console.error(error);
   }

@@ -2,11 +2,11 @@
 // the combat engine's count for the editor's aim point.
 import { factionGuides, factionSides } from '../../data/faction-data.js';
 import { enemies } from '../../data/combat-data.js';
-import { pickerEnemyImages } from '../../data/selector-images.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
+import { pickerEnemyImages } from '../../data/enemy-portraits.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
 import { subfactionIcons } from '../../data/subfaction-icons.js';
 import { factionStratagems, factionStratagemsCheckedAt } from '../../data/faction-stratagems.js';
-import { personalWeapons } from '../../data/personal-weapons.js';
+import { weaponList } from '../../data/weapon-list.js';
 import { weaponImages } from '../../data/weapon-images.js';
 // A url() inside a custom property resolves against the stylesheet, so pass an absolute URL.
 const iconUrl = id => globalThis.location ? new URL(subfactionIcons[id].src, globalThis.location.href).href : subfactionIcons[id].src;
@@ -19,7 +19,7 @@ const guideLabel = (guide, large = false) => guide.parts
 import { stratagemById } from '../../core/catalog.js';
 import { recommend, findEnemy } from '../../core/factions.js';
 import { num, unitOf, outcomeOf, countText, aimText, routeNotes, josa, stageCount, countsByStage } from '../../core/explain.js';
-import { html, raw, render, $, $$, badge, external } from '../dom.js';
+import { html, raw, render, $, badge, external } from '../dom.js';
 import { L, T, lang } from '../../core/i18n.js';
 
 let root, ctx;
@@ -95,7 +95,7 @@ function stratagemPicks(side) {
   if (!recs) return '';
   const item = entry => {
     if (entry.gear) {
-      const weapon = personalWeapons.find(w => w.id === entry.gear);
+      const weapon = weaponList.find(w => w.id === entry.gear);
       return html`<a href="#/gear/${weapon.id}">${weaponImages[weapon.id] ? html`<img class="strat-icon gear-icon" src="${weaponImages[weapon.id].src}" alt="" loading="lazy">` : ''}${weapon.name}</a>`;
     }
     const stratagem = stratagemById.get(entry);
@@ -155,6 +155,13 @@ export function mount(container, context) {
 
 export function update(route) {
   state.guide = factionGuides.some(item => item.id === route.id) ? route.id : state.guide;
+  // Record the first guide too. Returning to a bare #/factions otherwise keeps the
+  // guide we just left, even though Back moved to the previous history entry.
+  if (route.id !== state.guide) ctx.replace({ view: 'factions', id: state.guide });
+  const active = document.activeElement;
+  const focus = root.contains(active) && active.matches(':focus-visible')
+    ? active.hasAttribute('data-guide') ? 'guide' : active.hasAttribute('data-side') ? 'side' : null
+    : null;
   renderView();
-  $$('[aria-pressed="true"]', root)[0]?.blur();
+  if (focus) $(`button[data-${focus}][aria-pressed="true"]`, root)?.focus({ preventScroll: true });
 }

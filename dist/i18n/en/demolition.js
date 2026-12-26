@@ -41,7 +41,6 @@ export default {
   "상단 환풍구 안쪽": "Inside the Top Vent",
   "탐지 탑": "Detector Tower",
   "탐지 탑 본체": "Detector Tower Body",
-  "스트라타젬 교란기": "Stratagem Jammer",
   "교란기 본체": "Jammer Body",
   "건십 시설": "Gunship Facility",
   "건십 제조기": "Gunship Fabricator",

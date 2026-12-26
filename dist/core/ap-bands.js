@@ -1,5 +1,5 @@
 // Armor penetration bands used for filtering and labels (kept apart from catalog.js
-// so gear views can label penetration bands without loading all 114 stratagems).
+// so gear views can label penetration bands without loading the full catalogue).
 import { L } from './i18n.js';
 
 export const apBands = [

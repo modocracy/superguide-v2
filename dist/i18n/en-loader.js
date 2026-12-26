@@ -47,6 +47,13 @@ const SLICES = {
   },
   'names:superstore': async () => addPairs(fromSuperstore((await import('../data/superstore.js')).superstorePages), 'superstore'),
   'names:stratagems': async () => addPairs(pairsOf((await import('../core/catalog.js')).stratagems), 'stratagems'),
+  'names:weapon-list': async () => addPairs(pairsOf((await import('../data/weapon-list.js')).weaponList), 'personal'),
+  // Keep the original dictionary priorities without fetching both large catalogs.
+  'names:armory': async () => {
+    const { stratagemNames, storeNames } = await import('../data/armory-names.js');
+    addPairs(stratagemNames, 'stratagems');
+    addPairs(storeNames, 'superstore');
+  },
   'names:personal': async () => addPairs(pairsOf((await import('../data/personal-weapons.js')).personalWeapons), 'personal'),
   'names:armor': async () => { const m = await import('../data/armor.js'); addPairs(fromArmor(m.armors, m.armorPassives), 'armor'); },
   'names:attachments': async () => addPairs(fromAttachments((await import('../data/weapon-attachments.js')).attachmentParts), 'attachments'),
@@ -63,12 +70,13 @@ const SLICES = {
 
 const VIEW_SLICES = {
   warbonds: { areas: ['area:warbonds'], names: ['names:warbonds'] },
-  'warbond-sheet': { areas: ['area:warbonds'], names: ['names:warbonds', 'names:warbond-tiles', 'names:personal', 'names:stratagems', 'names:armor'] },
-  superstore: { areas: ['area:warbonds'], names: ['names:superstore', 'names:warbonds', 'names:personal'] },
+  // Linked rewards show their own bilingual names. Opening one loads its view's dictionary.
+  'warbond-sheet': { areas: ['area:warbonds'], names: ['names:warbonds', 'names:warbond-tiles'] },
+  superstore: { areas: ['area:warbonds'], names: ['names:superstore', 'names:warbonds', 'names:weapon-list'] },
   // Arsenal shows each stratagem's variant names (area:enemies) and the planet effects on it (names:planets).
-  arsenal: { areas: ['area:stratagems', 'area:warbonds', 'area:demolition', 'area:enemies', 'area:gear', 'area:factions'], names: ['names:stratagems', 'names:ship-modules', 'names:ship-upgrades', 'names:vehicles', 'names:warbonds', 'names:planets', 'names:superstore'] },
+  arsenal: { areas: ['area:stratagems', 'area:warbonds', 'area:demolition', 'area:enemies', 'area:gear', 'area:factions'], names: ['names:armory', 'names:ship-modules', 'names:ship-upgrades', 'names:vehicles', 'names:warbonds', 'names:planets'] },
   // Weapon firing-mode names such as 'Standard Fire' live in area:enemies.
-  gear: { areas: ['area:gear', 'area:warbonds', 'area:stratagems', 'area:enemies'], names: ['names:personal', 'names:attachments', 'names:warbonds', 'names:stratagems', 'names:superstore'] },
+  gear: { areas: ['area:gear', 'area:warbonds', 'area:stratagems', 'area:enemies'], names: ['names:personal', 'names:attachments', 'names:warbonds', 'names:armory'] },
   'gear-armor': { areas: ['area:armor', 'area:warbonds'], names: ['names:armor', 'names:warbonds'] },
   'gear-boosters': { areas: ['area:warbonds'], names: ['names:boosters', 'names:warbonds'] },
   // area:demolition: structure names for the demolition block.
@@ -76,9 +84,9 @@ const VIEW_SLICES = {
   enemy: { areas: ['area:enemies', 'area:gear', 'area:stratagems', 'area:factions'], names: ['names:stratagems', 'names:personal', 'names:factions', 'names:enemy-pages'] },
   'enemy-extra': { areas: ['area:enemies'], names: ['names:enemy-weapons'] },
   demolition: { areas: ['area:demolition', 'area:stratagems', 'area:gear', 'area:enemies'], names: ['names:stratagems', 'names:personal', 'names:objectives'] },
-  // Outposts: structure names (area:demolition) and the Anti-Air Emplacement (area:enemies).
-  outposts: { areas: ['area:demolition', 'area:enemies'], names: [] },
-  factions: { areas: ['area:factions', 'area:enemies', 'area:stratagems', 'area:gear'], names: ['names:stratagems', 'names:personal', 'names:factions'] },
+  // The legend carries both languages for the objectives on the maps.
+  outposts: { areas: [], names: [] },
+  factions: { areas: ['area:factions', 'area:enemies', 'area:stratagems', 'area:gear'], names: ['names:stratagems', 'names:weapon-list', 'names:factions'] },
   planets: { areas: [], names: ['names:planets'] },
 };
 

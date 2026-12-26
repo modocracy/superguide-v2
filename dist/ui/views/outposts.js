@@ -3,25 +3,22 @@
 // A card opens the outpost in the side sheet: the plan from above and the quarter views as tabs, and its objectives, each
 // linking to how to destroy it on the Demolition page.
 import { outposts, outpostTiers } from '../../data/outposts.js';
-import { structures } from '../../data/demolition-data.js';
-import { pickerStructureImages, pickerEnemyImages } from '../../data/selector-images.js';
-import { enemyListThumbs } from '../../data/enemy-list-thumbs.js';
-import { num } from '../../core/explain.js';
-import { L } from '../../core/i18n.js';
+import { outpostNames, outpostTierNames } from '../../core/outpost-names.js';
+import { outpostTargets } from '../../data/outpost-targets.js';
+import { L, num } from '../../core/i18n.js';
 import { html, render, $, icon } from '../dom.js';
 import { demolitionTabs } from '../demolition-tabs.js';
 
-const structureById = new Map(structures.map(item => [item.id, item]));
+const targetName = to => L(outpostTargets[to].name, outpostTargets[to].en);
 const byId = new Map(outposts.map(item => [item.id, item]));
 const SIDES = [['terminid', L('테르미니드', 'Terminids')], ['automaton', L('오토마톤', 'Automatons')], ['illuminate', L('일루미닛', 'Illuminate')]];
 // The game's names of the tiers (game strings: Stronghold, Fortress); the Terminid top tier is '최상급 둥지' in Korean, not
 // the game's '거점' (user decision 2026-12-10). Only these two tiers are shown, to save space (user decision 2026-12-10).
-const TIER_NAMES = { 'bug-stronghold': L('최상급 둥지', 'Stronghold'), 'bot-fortress': L('요새', 'Fortress') };
 const VARIANT_NAMES = { 'hive-world': L('하이브 월드', 'Hive World'), predator: L('프레데터 변종', 'Predator Strain') };
 const VIEW_NAMES = { plan: L('위에서', 'From above'), se: L('남동쪽', 'South-east'), n: L('북쪽', 'North'), e: L('동쪽', 'East'), s: L('남쪽', 'South'), w: L('서쪽', 'West'), nw: L('북서쪽', 'North-west') };
 const tierById = new Map(outpostTiers.map(item => [item.id, item]));
 const outpostHref = id => `#/outposts/${id}`;
-const titleOf = item => `${TIER_NAMES[item.tier]} ${item.n}`;
+const titleOf = item => L(...outpostNames(item));
 const sideName = side => SIDES.find(([id]) => id === side)[1];
 
 // The maps carry no legend: each row of the list under the map shows its marker (user request 2026-12-10: every legend
@@ -37,14 +34,9 @@ const markerSrc = key => `./assets/outposts/marker-${key}.png`;
 // A legend row: a demolition structure, an enemy (the turrets and emplacements), or a row with no page on the site.
 function objective({ key, to, count, candidates }) {
   if (!to) return { key, name: NAMES[key], count, href: null, image: null, force: null };
-  if (to.startsWith('enemy:')) {
-    const enemy = to.slice(6);
-    return { key, name: NAMES[key], count, candidates, href: `#/enemy/${enemy}`, image: (enemyListThumbs[enemy] ?? pickerEnemyImages[enemy])?.src, force: null };
-  }
-  const structure = structureById.get(to);
-  const route = structure.routes[0];
-  return { key, name: NAMES[key] ?? structure.name, count, href: `#/demolition?s=${to}`, image: pickerStructureImages[to]?.src,
-    force: route.healthOnly ? null : route.threshold };
+  const { image, force } = outpostTargets[to];
+  if (to.startsWith('enemy:')) return { key, name: NAMES[key], count, candidates, href: `#/enemy/${to.slice(6)}`, image, force: null };
+  return { key, name: NAMES[key] ?? targetName(to), count, href: `#/demolition?s=${to}`, image, force };
 }
 // The card names the rows that have a page on the site, those of one structure added up (bug holes of both sizes).
 function cardObjectives(item) {
@@ -52,7 +44,7 @@ function cardObjectives(item) {
   // Candidate places (the fortresses' cannon turrets) have no count to show (user decision 2026-12-16).
   for (const row of item.items.filter(row => row.to)) counts.set(row.to, row.candidates ? null : (counts.get(row.to) ?? 0) + row.count);
   return [...counts].map(([to, count]) => ({ count,
-    name: to.startsWith('enemy:') ? NAMES[item.items.find(row => row.to === to).key] : structureById.get(to).name }));
+    name: to.startsWith('enemy:') ? NAMES[item.items.find(row => row.to === to).key] : targetName(to) }));
 }
 // Some of the candidate places are used in a game (the fortresses' cannon turrets, HD2 2026-12-13); how many is not said
 // (user decision 2026-12-16).
@@ -90,7 +82,7 @@ function card(item) {
 function list() {
   return outpostTiers.map(tier => {
     const items = outposts.filter(item => item.tier === tier.id);
-    return html`<section><h2 class="picker-group op-head" data-side="${tier.side}">${tierIcon(tier.id, 26)}${sideName(tier.side)} · ${TIER_NAMES[tier.id]} <span class="faint">${items.length}</span></h2>
+    return html`<section><h2 class="picker-group op-head" data-side="${tier.side}">${tierIcon(tier.id, 26)}${sideName(tier.side)} · ${L(...outpostTierNames[tier.id])} <span class="faint">${items.length}</span></h2>
       <div class="op-grid">${items.map(card)}</div></section>`;
   });
 }

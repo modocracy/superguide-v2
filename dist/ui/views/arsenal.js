@@ -1,19 +1,20 @@
 // Stratagem catalogue: filter, sort, detail sheet and side-by-side comparison.
-import { stratagems, stratagemById, categories, categoryOf, isCarried, apBands, apBandOf, withVariant, variantOf } from '../../core/catalog.js';
-import { search, stratagemFields, collabKeywords } from '../../core/search.js';
-import { warbondSources } from '../../data/warbond-sources.js';
-import { num, strongest } from '../../core/explain.js';
+import { stratagems, stratagemById, categoryOf, isCarried, apBands, apBandOf, withVariant, variantOf } from '../../core/catalog.js';
+import { KINDS, kindOf, matchKinds, CHARGE_RANGE, chargeTop, filterStratagems } from '../../core/stratagem-filter.js';
+import { strongest } from '../../core/attack-stats.js';
 import { shieldRecovery } from '../../core/defense.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
-import { html, raw, render, $, $$, icon, keycaps, external } from '../dom.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
+import { html, raw, render, $, $$, icon, keycaps, external, reloadPrompt } from '../dom.js';
 import { blastFigure, blastCaption } from '../blast.js';
 import { ballisticsBlock } from '../ballistics-view.js';
 import { thrownReach } from '../../core/ballistics.js';
 import { recoilSimBlock } from '../recoil-sim.js';
-import { strikeSimBlock } from '../strike-sim.js';
+import { hasStrikeSim, strikeSimBlock } from '../strike-sim.js';
 import { compareSimsBlock } from '../compare-sims.js';
 import { modeIcon } from '../mode-icons.js';
-import { detailColumns, detailModeList, detailStatCell, rangeGrid, bindItemSheetActions, compareHead, compareDiffToggle, afterSheetClose, FEAR_SLOW_NOTE, FORCE_NOTE, durableNote, AP_NOTE, ERGONOMICS_LOW, ergonomicsNote, itemDetailToggle, itemVariantPanel, openItemPanel, openItemSheet, updateItemDetail } from '../item-detail.js';
+import { detailColumns, detailModeList, detailStatCell, rangeGrid, bindItemSheetActions, afterSheetClose, FEAR_SLOW_NOTE, FORCE_NOTE, durableNote, AP_NOTE, ERGONOMICS_LOW, ergonomicsNote, itemDetailToggle, itemVariantPanel, openItemPanel, openItemSheet, updateItemDetail } from '../item-detail.js';
+import { sortList } from '../list.js';
+import { createComparison, compareHead, compareControls, compareAction } from '../comparison.js';
 import { stratagemRanges, stratagemTurrets } from '../../data/game-catalog.js';
 import { supportProjectileRecords } from '../../data/support-records.js';
 // Count units the English edition leaves out ('4 uses' reads as '4'); seconds become 's'.
@@ -26,7 +27,7 @@ import { bindTips, tipLabel, heatSwapCaption, coolLabel } from '../tips.js';
 import { recoilStats, gameErgonomics } from '../recoil-shared.js';
 import { chip, placed, chipRow, lowErgonomicsChip } from '../chips.js';
 import { HOLE_CONDITIONS, HOLE_TAGS, stratagemHoleTier } from '../hole-tags.js';
-import { L, T, lang } from '../../core/i18n.js';
+import { L, T, lang, num } from '../../core/i18n.js';
 import { timingOf, modulesOn, setModulesOn, sentryLoadOf } from '../../core/modules.js';
 import { stratagemEffects } from '../../data/planet-stratagem-effects.js';
 import { stratagemStats } from '../../data/stratagem-stats.js';
@@ -43,7 +44,6 @@ const SORTS = [
   { id: 'ap', name: L('관통력 순', 'Penetration'), value: item => chargeTop(item).ap },
   { id: 'reach', name: L('사거리·반경 순', 'Range / radius'), value: item => item.noReach ? null : item.range ?? item.innerRadius ?? item.radius },
 ];
-const MAX_COMPARE = 4;
 
 let root, ctx;
 // In-game permit (menu colour) from each stratagem's wiki page (stratagem-stats.js).
@@ -52,27 +52,6 @@ const PERMITS = [
   { id: 'supply', name: L('보급', 'Supply'), color: '#3f8fd8' }, { id: 'mission', name: L('임무', 'Mission'), color: '#e6b627' },
 ];
 const permitOf = item => stratagemStats[item.id]?.permit;
-// The category filter: each catalogue category, with two cuts of the support weapons after it (user request
-// 2026-11-27): those that come with a backpack, and the expendables the game files under EXPENDABLE ('소모품').
-// Each stratagem belongs to one filter only (user request 2026-12-11): '지원 무기' keeps the support weapons that are
-// neither, and the Utility Items (Solo Silo, Stone Burner) are under '벨트', not '소모품'. The one exception: a Utility
-// Item that needs a backpack (the C4 Pack) is under '배낭 필요' too, as it takes that slot as well (user request 2026-12-11).
-// Several can be picked at once and show everything any of them takes in.
-const EXPENDABLE = new Set(['expendable-at', 'leveller', 'expendable-napalm', 'commando', 'bullet-storm']);
-const withBackpack = item => (item.category === 'support' || item.category === 'belt') && item.tags?.includes('배낭 필요');
-const expendable = item => item.category === 'support' && EXPENDABLE.has(item.id);
-const KINDS = categories.flatMap(cat => [
-  // The Utility Items filter reads '벨트' (user request 2026-12-11); its chip keeps the game's name.
-  { id: cat.id, name: cat.id === 'belt' ? L('벨트', 'Belt') : cat.name, color: cat.color,
-    test: cat.id === 'support' ? item => item.category === 'support' && !withBackpack(item) && !expendable(item) : item => item.category === cat.id },
-  ...(cat.id === 'support' ? [
-    // '배낭 필요', as its chip reads ('지원 배낭' sounded like support for others, user request 2026-12-11).
-    { id: 'support-backpack', name: L('배낭 필요', 'Needs backpack'), color: cat.color, test: withBackpack },
-    { id: 'expendable', name: L('소모품', 'Expendable'), color: cat.color, test: expendable },
-  ] : []),
-]);
-const kindOf = id => KINDS.find(kind => kind.id === id);
-const matchKinds = (item, ids = state.c) => !ids.length || ids.some(id => kindOf(id).test(item));
 // Categories with nothing in the picked type are let go (they are dimmed under it).
 const keepKindsInPermit = () => { if (state.p) state.c = state.c.filter(id => stratagems.some(item => kindOf(id).test(item) && permitOf(item) === state.p)); };
 // AP bands offered as filters ("unverified AP" is not one).
@@ -191,8 +170,7 @@ function cardCooldown(item) {
   return html`<span class="card-cooldown" title="${label}" aria-label="${label} ${seconds(cooldown)}">${seconds(cooldown)}</span>`;
 }
 
-const compareAction = selected => selected ? L('비교에서 빼기', 'Remove from comparison') : L('비교에 담기', 'Add to compare');
-const compareLabel = (item, selected) => `${T(item.name)} ${compareAction(selected)}`;
+const comparison = createComparison({ state, byId: stratagemById, name: item => item.name, content: comparisonContent, label: L('스트라타젬 비교', 'Stratagem comparison') });
 
 function card(item) {
   const selected = state.compare.has(item.id);
@@ -204,22 +182,17 @@ function card(item) {
       ${statRow(item)}
       ${cardModes(item)}
     </button>
-    <button class="compare-toggle" type="button" data-compare="${item.id}" aria-pressed="${selected}" aria-label="${compareLabel(item, selected)}" title="${compareAction(selected)}">${icon(selected ? 'check' : 'plus', 16)}</button>
+    ${comparison.button(item.id)}
   </article>`;
 }
 
 // --- Filtering -------------------------------------------------------------------
-function visibleItems() {
-  const band = AP_FILTERS.find(item => item.id === state.ap);
-  let items = stratagems.filter(item => matchKinds(item) && (!band || band.test(chargeTop(item))) && (!state.p || permitOf(item) === state.p));
-  items = search(items, state.q, item => { const fields = stratagemFields(item); return { ...fields, keywords: collabKeywords(warbondSources[`arsenal/${item.id}`]?.id) }; });
-  const sort = SORTS.find(item => item.id === state.sort);
-  if (sort?.value) items = [...items].sort((a, b) => (sort.value(b) ?? -1) - (sort.value(a) ?? -1));
-  return items;
+function visibleItems(allowed) {
+  return sortList(filterStratagems(state, allowed), SORTS, $('#arsenal-sort', root), state.sort);
 }
 
 function syncUrl() {
-  if (state.tab === 'modules') { ctx.replace({ view: 'arsenal', query: { tab: 'modules', u: shipModule.focus } }); return; }
+  if (state.tab === 'modules') { ctx.replace({ view: 'arsenal', query: { tab: 'modules', u: shipModule.focus, q: shipModule.q, plan: shipModule.plan } }); return; }
   ctx.replace({ view: 'arsenal', id: state.detail, query: { c: state.c.join(','), ap: state.ap, p: state.p, q: state.q, sort: state.sort, mod: state.mod ? '' : 'off', m: state.detail ? state.variant : '', full: state.expanded ? '1' : '' } });
 }
 
@@ -229,7 +202,7 @@ const LEDES = {
   // Each upgrade's wiki page requires the one before it in its section, so a section unlocks tier by tier.
   modules: L('슈퍼 구축함의 여섯 부서에 샘플과 요청 신청서를 사용해서 업그레이드하는 영구 강화입니다. 부서마다 1단계부터 차례로 해금할 수 있습니다.', 'Permanent Super Destroyer upgrades in six sections, paid for with samples and Requisition Slips. Each section unlocks in order, from tier 1 up.'),
 };
-const shipModule = { focus: '' };
+const shipModule = { focus: '', q: '', plan: '' };
 let modulesUi = null;
 async function renderModules() {
   const panel = $('#arsenal-modules', root);
@@ -239,7 +212,7 @@ async function renderModules() {
   }
   const module = await modulesUi;
   if (state.tab !== 'modules' || !panel.isConnected || document.body.dataset.view !== 'arsenal') return;
-  module.renderModules(panel, { state: shipModule });
+  module.renderModules(panel, { state: shipModule, onChange: syncUrl, toast: ctx.toast });
 }
 function showTab() {
   for (const button of $$('[data-tab-pick]', root)) button.setAttribute('aria-pressed', String(button.dataset.tabPick === state.tab));
@@ -250,12 +223,11 @@ function showTab() {
     : L(`스트라타젬 ${stratagems.length}종`, `${stratagems.length} stratagems`);
   $('#arsenal-browse', root).hidden = state.tab !== 'browse';
   $('#arsenal-modules', root).hidden = state.tab !== 'modules';
-  // On failure the panel says so in place of 'Loading…'; picking the tab again fetches the module again.
+  // Offer a page reload if the module failed to load.
   if (state.tab === 'modules') renderModules().catch(error => {
     console.error(error);
     if (state.tab !== 'modules' || document.body.dataset.view !== 'arsenal') return;
-    ctx.toast(L('함선 모듈 목록을 불러오지 못했습니다.', 'The ship modules could not be loaded.'));
-    render($('#arsenal-modules', root), html`<p class="faint" style="padding:24px 0">${L('불러오지 못했습니다. 연결을 확인한 뒤 탭을 다시 눌러 주세요.', 'This could not be loaded. Check your connection and pick the tab again.')}</p>`);
+    render($('#arsenal-modules', root), reloadPrompt(L('함선 모듈 목록을 불러오지 못했습니다.', 'The ship modules could not be loaded.')));
   });
   else renderList();
 }
@@ -266,48 +238,30 @@ let drawnList = '';
 const listKey = () => JSON.stringify([state.c, state.ap, state.p, state.q, state.sort, state.mod]);
 function renderList() {
   drawnList = listKey();
-  const items = visibleItems();
-  // A sort that cannot reorder this list (no item here has the value, or all share one) is greyed out: among the
-  // expendables 'direct damage' left the order as it was.
-  for (const option of $('#arsenal-sort', root).options) {
-    const sort = SORTS.find(item => item.id === option.value);
-    option.disabled = Boolean(sort?.value) && new Set(items.map(item => sort.value(item) ?? -1)).size < 2;
+  const allowed = state.p ? stratagems.filter(item => permitOf(item) === state.p) : stratagems;
+  const items = visibleItems(allowed);
+  const total = state.c.length ? allowed.filter(item => matchKinds(item, state.c)).length : allowed.length;
+  // Only a permit change affects category counts. Preserve empty chips so the
+  // controls don't move during search or when selecting a category.
+  const filters = $('#arsenal-browse', root);
+  if (filters.dataset.permitCounts !== state.p) {
+    filters.dataset.permitCounts = state.p;
+    for (const chip of $$('[data-cat]', root)) {
+      const kind = kindOf(chip.dataset.cat);
+      const n = kind ? allowed.filter(kind.test).length : allowed.length;
+      chip.querySelector('.count').textContent = n;
+      chip.classList.toggle('is-empty', !n);
+    }
   }
-  // The type (permit) comes first: the categories under it count only its stratagems (user request 2026-11-27); a
-  // category with none of them stays, dimmed with 0, so the chips do not move (user decision 2026-12-08).
-  const catCounts = new Map();
-  let total = 0, catAll = 0;
-  for (const item of stratagems) {
-    if (state.p && permitOf(item) !== state.p) continue;
-    catAll++;
-    if (matchKinds(item)) total++;
-    for (const kind of KINDS) if (kind.test(item)) catCounts.set(kind.id, (catCounts.get(kind.id) || 0) + 1);
-  }
-  for (const chip of $$('[data-cat]', root)) {
-    const n = chip.dataset.cat ? (catCounts.get(chip.dataset.cat) || 0) : catAll;
-    chip.querySelector('.count').textContent = n;
-    chip.classList.toggle('is-empty', !n);
-  }
-  $('#arsenal-count').innerHTML = html`<span>${L(html`<b>${items.length}</b>개 표시 · 전체 ${total}개`, html`Showing <b>${items.length}</b> of ${total}`)}</span>`.toString();
-  render($('#arsenal-grid'), items.length ? items.map(card) : html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 스트라타젬이 없습니다', 'No matching stratagems')}</h3><p>${L('검색어를 줄이거나 필터를 해제해 보세요.', 'Try a shorter search or clear the filters.')}</p><button class="button" type="button" data-reset>${L('필터 초기화', 'Reset filters')}</button></div>`);
+  $('#arsenal-count').innerHTML = html`<span>${state.ap === 'unknown' ? L('관통 미확인 · ', 'Unverified AP · ') : ''}${L(html`<b>${items.length}</b>개 표시 · 전체 ${total}개`, html`Showing <b>${items.length}</b> of ${total}`)}</span>`.toString();
+  comparison.renderCards($('#arsenal-grid', root), items, card, html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 스트라타젬이 없습니다', 'No matching stratagems')}</h3><p>${L('검색어를 줄이거나 필터를 해제해 보세요.', 'Try a shorter search or clear the filters.')}</p><button class="button" type="button" data-reset>${L('필터 초기화', 'Reset filters')}</button></div>`);
   for (const chip of $$('[data-cat]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.cat ? state.c.includes(chip.dataset.cat) : !state.c.length));
   for (const chip of $$('[data-ap]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.ap === state.ap));
   for (const chip of $$('[data-permit]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.permit === state.p));
   for (const chip of $$('[data-mod]', root)) chip.setAttribute('aria-pressed', String((chip.dataset.mod === 'on') === state.mod));
   $('[data-reset-inline]', root).hidden = !state.c.length && !state.ap && !state.p && !state.q && !state.sort;
-  renderTray();
 }
 
-function renderTray() {
-  const tray = $('#arsenal-tray');
-  const items = [...state.compare].map(id => stratagemById.get(id));
-  tray.hidden = !items.length;
-  if (!items.length) return;
-  render(tray, html`<span class="names">${icon('compare', 18)} ${items.map(item => T(item.name)).join(' · ')}</span>
-    <span class="faint num">${items.length}/${MAX_COMPARE}</span>
-    <button class="button small" type="button" data-compare-clear>${L('비우기', 'Clear')}</button>
-    <button class="button small primary" type="button" data-compare-open ${items.length < 2 ? html`disabled title="${L('2개 이상 담으면 비교할 수 있습니다', 'Add 2 or more to compare')}"` : ''}>${L('비교하기', 'Compare')}</button>`);
-}
 
 // --- Detail sheet ------------------------------------------------------------------
 function defenseBlock(item) {
@@ -754,12 +708,6 @@ const statGrid = (item, effects = [], expanded = false) => {
   return html`<dl class="detail-grid">${absent(direct) || item.noDirect ? '' : statCell(direct)}${durable}${absent(blast) ? '' : statCell(blast)}${absent(ap) ? '' : statCell(ap)}${extra('damage')}${unverifiedArea || item.noReach ? '' : statCell(reach)}${extra('reach')}${turretCells(item)}${ammo}${extra('ammo')}${coolCell(item)}${rateCell(item)}${reloadCell(item)}${sentryCells.map(statCell)}${timeCells.map(statCell)}${bodyCells.map(statCell)}${item.weight ? statCell({ label: L('무게', 'Weight'), text: num(item.weight), unit: 'kg' }) : ''}${handling.map(statCell)}${effects}</dl>`;
 };
 
-// Weapons whose shot grows with the charge rather than switching modes (user request 2026-11-25): no mode tabs; the
-// key stats and the blast show the uncharged to fully charged values as 'a~b'. The data keeps both modes, which other
-// views pick by name (faction picks use 'epoch:charged').
-const CHARGE_RANGE = new Set(['epoch']);
-// A charge weapon's fully charged numbers, which its AP filter and sorts go by (user request 2026-11-26).
-const chargeTop = item => CHARGE_RANGE.has(item.id) && item.variants?.length > 1 ? withVariant(item, item.variants.at(-1)) : item;
 // Two texts as one 'low~high' range, number by number where they differ ('AP 4' and 'AP 5' -> 'AP 4~5').
 function rangeText(low, high) {
   if (low === high) return low;
@@ -945,7 +893,8 @@ export function comparisonContent(items) {
   const columns = items.map(item => {
     const cells = summaryStats(item);
     if (item.noDirect) cells[0] = null;
-    if (item.noReach) cells[3] = null;
+    // Apply the same rule as the detail sheet for a carried weapon with no range.
+    if (item.noReach || (isCarried(item) && cells[3].dim && cells[3].text === L('미확인', 'Unverified'))) cells[3] = null;
     return cells;
   });
   const numericRow = (label, index) => {
@@ -957,7 +906,7 @@ export function comparisonContent(items) {
     const known = values.filter(value => Number.isFinite(value?.[1]));
     // A range or a multi-value cell can outrank both fixed values. Skipping just
     // that cell would, for example, crown AP 4 next to AP 3 and AP 4~5.
-    const comparable = known.length === row.filter(Boolean).length
+    const comparable = known.length === row.length
       && new Set(known.map(([, n]) => n)).size > 1 && known.every(([unit]) => unit === known[0][0]);
     const top = comparable ? Math.max(...known.map(([, n]) => n)) : null;
     return html`<tr><th scope="row">${header}</th>${row.map((stat, i) => {
@@ -972,16 +921,17 @@ export function comparisonContent(items) {
   const timeRow = (label, key, unit, how, note = () => '') => {
     const values = items.map(item => (key === 'cooldown' && stratagemStats[item.id]?.cooldownSource === 'conflict' ? 'pending' : timingOf(item)?.[key]));
     if (!values.some(value => typeof value === 'number' || value === 'pending')) return '';
-    const known = values.filter(value => typeof value === 'number');
+    const displayed = values.map(value => typeof value === 'number' && key === 'cooldown' ? Math.round(value) : value);
+    const known = displayed.filter(Number.isFinite);
     const top = how && known.length === values.length && new Set(known).size > 1 ? Math[how](...known) : null;
-    return html`<tr><th scope="row">${label}</th>${values.map((value, i) => value === 'pending' ? html`<td><span class="faint">${L('미확인', 'Unconfirmed')}</span></td>`
-      : typeof value !== 'number' ? html`<td>—</td>` : html`<td class="${value === top ? 'best' : ''}">${num(key === 'cooldown' ? Math.round(value) : value)}${unit}${note(items[i]) ? html`<small>${note(items[i])}</small>` : ''}</td>`)}</tr>`;
+    return html`<tr><th scope="row">${label}</th>${displayed.map((value, i) => value === 'pending' ? html`<td><span class="faint">${L('미확인', 'Unconfirmed')}</span></td>`
+      : typeof value !== 'number' ? html`<td>—</td>` : html`<td class="${value === top ? 'best' : ''}">${num(value)}${unit}${note(items[i]) ? html`<small>${note(items[i])}</small>` : ''}</td>`)}</tr>`;
   };
   const s = L('초', 's');
   return html`<div class="sheet-top"><span>${L('나란히 비교', 'Side by side')}</span><button class="icon-button" type="button" data-close aria-label="${L('닫기', 'Close')}" title="${L('닫기', 'Close')}">${icon('close', 18)}</button></div>
   <div class="sheet-content">
     <h2 id="sheet-title" style="font-size:22px">${items.map(item => T(item.name)).join(' vs ')}</h2>
-    ${compareDiffToggle()}
+    ${compareControls()}
     <div class="compare-scroll" role="region" aria-label="${L('비교표', 'Comparison table')}" tabindex="0"><table class="compare-table side" style="--cols:${items.length}">
       ${compareHead(items, { art: iconOf, name: item => item.name, sub: item => categoryOf(item.category).name })}
       <tbody>
@@ -1001,43 +951,13 @@ export function comparisonContent(items) {
         ${textRow(L('주의', 'Watch out'), item => item.warning)}
       </tbody>
     </table></div>
-    ${compareSimsBlock(items.map(item => ({ name: T(item.name), strike: item.id, recoil: `arsenal/${item.id}` })))}
+    ${compareSimsBlock(items.map(item => ({ name: T(item.name), strike: hasStrikeSim(item.id) ? item.id : null, recoil: `arsenal/${item.id}` })))}
     <p class="faint" style="font-size:12.5px">${L('한 줄의 수치를 모두 같은 기준으로 비교할 수 있을 때만 가장 좋은 값을 노란색으로 표시합니다. 시간은 짧은 쪽, 피해·관통·사거리는 높은 쪽입니다. 재사용 대기시간과 사용 횟수는 목록의 함선 모듈 설정을 따릅니다.', 'Yellow marks the best value only when the values in a row are directly comparable: the shortest time, or the highest damage, penetration and reach. Cooldown and uses follow the list\'s ship module setting.')}</p>
   </div>`;
 }
 
-function openCompare() {
-  const items = [...state.compare].map(id => stratagemById.get(id));
-  if (items.length < 2) return;
-  ctx.openSheet(comparisonContent(items), { wide: true, transient: true, label: L('스트라타젬 비교', 'Stratagem comparison') });
-}
-// From the comparison sheet: a column taken out (the sheet closes when fewer than two are left), or an item's details.
-function removeFromCompare(id) {
-  toggleCompare(id);
-  if (state.compare.size >= 2) openCompare(); else ctx.closeSheet();
-}
-
-// Keep focus and scroll position when an off-screen card still has an estimated
-// height. Replacing the whole grid discards the measured heights of visible cards.
-function updateCompareButton(id) {
-  const item = stratagemById.get(id);
-  const button = $('#arsenal-grid [data-compare="' + id + '"]', root);
-  if (!button || !item) return;
-  const selected = state.compare.has(id);
-  button.closest('.card').classList.toggle('selected', selected);
-  button.setAttribute('aria-pressed', String(selected));
-  button.setAttribute('aria-label', compareLabel(item, selected));
-  button.title = compareAction(selected);
-  render(button, icon(selected ? 'check' : 'plus', 16));
-}
-
 function toggleCompare(id) {
-  if (state.compare.has(id)) state.compare.delete(id);
-  else if (state.compare.size >= MAX_COMPARE) { ctx.toast(L(`비교는 최대 ${MAX_COMPARE}개까지입니다. 하나를 빼 주세요.`, `You can compare up to ${MAX_COMPARE}. Remove one first.`)); return; }
-  else state.compare.add(id);
-  updateCompareButton(id);
-  renderTray();
-  if (state.detail === id) openDetail(id, true);
+  if (comparison.toggle(id) && state.detail === id) openDetail(id, true);
 }
 
 // --- View lifecycle -------------------------------------------------------------------
@@ -1055,7 +975,7 @@ export function mount(container, context) {
   <div id="arsenal-browse">
   <div class="arsenal-tools">
     <div class="row">
-      <label class="field">${icon('search', 18)}<span class="sr-only">${L('스트라타젬 검색', 'Search stratagems')}</span><input class="input" id="arsenal-q" type="search" placeholder="${L('이름·코드·용도 검색 — 순서를 섞어도 됩니다 (예: 도밀타)', 'Search by name, code or role')}" autocomplete="off"></label>
+      <label class="field">${icon('search', 18)}<span class="sr-only">${L('스트라타젬 검색', 'Search stratagems')}</span><input class="input" id="arsenal-q" type="search" placeholder="${L('이름·코드·용도·채권 검색 (예: 도밀타)', 'Search by name, code, role or warbond')}" autocomplete="off"></label>
       <label><span class="sr-only">${L('정렬', 'Sort')}</span><select class="select" id="arsenal-sort">${SORTS.map(sort => html`<option value="${sort.id}">${sort.name}</option>`)}</select></label>
     </div>
     <div class="chip-row">
@@ -1071,10 +991,11 @@ export function mount(container, context) {
   </div>
   <div class="arsenal-meta"><span id="arsenal-count" role="status"></span><button class="link" type="button" data-reset data-reset-inline>${L('필터 초기화', 'Reset filters')}</button></div>
   <div id="arsenal-grid" class="grid"></div>
-  <div id="arsenal-tray" class="tray" hidden></div>
+  <div id="arsenal-tray" class="tray" data-compare-tray hidden></div>
   </div>
   <div id="arsenal-modules" hidden></div>`);
 
+  comparison.mount(root, ctx);
   const input = $('#arsenal-q', root);
   input.addEventListener('input', () => { state.q = input.value; renderList(); syncUrl(); });
   $('#arsenal-sort', root).addEventListener('change', event => { state.sort = event.target.value; renderList(); syncUrl(); });
@@ -1098,20 +1019,15 @@ export function mount(container, context) {
     else if (target.dataset.mod) { state.mod = target.dataset.mod === 'on'; setModulesOn(state.mod); renderList(); syncUrl(); }
     else if (target.dataset.open) openItemPanel(ctx, target.dataset.open);
     else if (target.dataset.compare) toggleCompare(target.dataset.compare);
-    else if (target.hasAttribute('data-compare-clear')) {
-      const selected = [...state.compare];
-      state.compare.clear();
-      selected.forEach(updateCompareButton);
-      renderTray();
-    }
-    else if (target.hasAttribute('data-compare-open')) openCompare();
+    else if (target.hasAttribute('data-compare-clear')) comparison.clear();
+    else if (target.hasAttribute('data-compare-open')) comparison.open();
     else if (target.hasAttribute('data-reset')) { Object.assign(state, { c: [], ap: '', p: '', q: '', sort: '' }); input.value = ''; $('#arsenal-sort', root).value = ''; renderList(); syncUrl(); }
   });
   // Buttons inside the sheet live outside `root`; register that listener once.
   if (!sheetListener) {
     sheetListener = true;
-    bindItemSheetActions('arsenal', state, ctx, { onCompare: toggleCompare, onVariant: syncUrl, onCompareOpen: () => afterSheetClose(openCompare),
-      onCompareRemove: removeFromCompare, onCompareDetail: id => afterSheetClose(() => openItemPanel(ctx, id)) });
+    bindItemSheetActions('arsenal', state, ctx, { onCompare: toggleCompare, onVariant: syncUrl, onCompareOpen: () => afterSheetClose(comparison.open),
+      onCompareRemove: comparison.remove, onCompareDetail: id => afterSheetClose(() => openItemPanel(ctx, id)) });
   }
 }
 let sheetListener = false;
@@ -1119,11 +1035,18 @@ let sheetListener = false;
 export function update(route) {
   const q = route.query;
   state.tab = q.tab === 'modules' ? 'modules' : 'browse';
-  if (state.tab === 'modules') { shipModule.focus = q.u || ''; showTab(); return; }
+  if (state.tab === 'modules') {
+    Object.assign(shipModule, { focus: q.u || '', q: q.q || '', plan: q.plan || '' });
+    updateItemDetail(ctx, state, route, null);
+    showTab();
+    comparison.update(route);
+    return;
+  }
   const prevMod = state.mod;
   Object.assign(state, {
     c: [...new Set(String(q.c ?? '').split(',').filter(kindOf))],
-    ap: AP_FILTERS.some(band => band.id === q.ap) ? q.ap : '',
+    // Legacy tool links can ask for unverified AP even though it has no chip.
+    ap: apBands.some(band => band.id === q.ap) ? q.ap : '',
     p: PERMITS.some(permit => permit.id === q.p) ? q.p : '',
     q: q.q || '', sort: SORTS.some(sort => sort.id === q.sort) ? q.sort : '',
     mod: q.mod !== 'off',
@@ -1140,4 +1063,5 @@ export function update(route) {
   const id = stratagemById.has(route.id) ? route.id : null;
   updateItemDetail(ctx, state, route, id, stratagemById.get(id)?.variants, openDetail, { refresh: prevMod !== state.mod });
   if (conflict) syncUrl();
+  comparison.update(route);
 }

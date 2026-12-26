@@ -1,9 +1,8 @@
 // Blast radius figure shared by the stratagem and gear detail sheets.
-import { num } from '../core/explain.js';
 import { html } from './dom.js';
-import { L } from '../core/i18n.js';
-import { apBandOf } from '../core/catalog.js';
-import { blastFalloff, WIDE_BLASTS } from '../core/combat.js';
+import { L, num } from '../core/i18n.js';
+import { apBandOf } from '../core/ap-bands.js';
+import { blastFalloff, WIDE_BLASTS } from '../core/attack-stats.js';
 import { blastScale, blastTilt } from '../data/blast-scale.js';
 import { blastShock } from '../data/blast-shock.js';
 
@@ -45,7 +44,7 @@ export function blastFigure(item, low = null, key = null) {
   if (item.radius == null || item.innerRadius == null) return '';
   const span = (a, b) => (low && a !== b ? `${num(a)}~${num(b)}` : num(b));
   // The falloff ring fades from the inner circle to nothing at the outer edge along the damage curve
-  // (core/combat.js blastFalloff), so the full-damage core reads as the range that counts (user decision 2026-11-23).
+  // (core/attack-stats.js blastFalloff), so the full-damage core reads as the range that counts (user decision 2026-11-23).
   // Half damage: x = 1/4 of the band on the standard curve (1 - sqrt x), x = sqrt(1/2) on the wide one (1 - x^2).
   const fade = `blast-fade-${++figureCount}`;
   const wide = WIDE_BLASTS.has(item.id) || WIDE_BLASTS.has(`${item.id}/${item.blastMode}`);

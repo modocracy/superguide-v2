@@ -112,6 +112,10 @@ const listedPlanets = planets.biomes.flatMap(biome => biome.planets.map(planet =
 ok(planets.playablePlanetCount === playable.length && listedPlanets.length === playable.length && playable.every(name => listedPlanets.includes(name)), 'biome lists hold exactly the playable galaxy map planets (run build-planets)');
 const { planetTimeScales } = await import('../dist/data/planet-time.js');
 ok(planetTimeScales.every(item => listedPlanets.includes(item.en)), 'every measured clock speed planet is a playable planet');
+ok(planetTimeScales.every(item => Number.isFinite(item.rate) && item.rate !== 0), 'a rotation period requires a nonzero finite rate');
+ok(new Set(planetTimeScales.map(item => item.en)).size === planetTimeScales.length, 'one clock speed per planet');
+ok(new Set(listedPlanets).size === listedPlanets.length, 'planet names used for deep links are unique across all biomes');
+ok(planets.biomes.every(biome => biome.planets.every(planet => planet.sector && planet.sectorEn)), 'planet filters require both sector names');
 
 // Biomes: every wiki biome page, with the game's planets for its internal name.
 ok(planets.biomes.length === Object.keys(wiki.biomes).length, 'every wiki biome is listed');

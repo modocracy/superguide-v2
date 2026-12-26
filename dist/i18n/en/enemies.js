@@ -205,6 +205,7 @@ export default {
   "고관절 한쪽": "One Hip Joint",
   "골반": "Crotch",
   "팩토리 스트라이더": "Factory Strider",
+  "스트라타젬 교란기": "Stratagem Jammer",
   "눈·머리 살점": "Eyes·Head Flesh",
   "머리 장갑 → 살점": "Head Armor → Flesh",
   "노출된 머리 살점": "Exposed Head Flesh",

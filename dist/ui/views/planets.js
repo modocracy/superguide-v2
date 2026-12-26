@@ -2,29 +2,24 @@
 //   #/planets?tab=<dss|conditions|hazards|modifiers|biomes|time|status>&b=<id>   (no tab: the first, dss)   (b: scroll to and mark one card of that tab, e.g. a biome)
 import { conditions, gloomLevels, specialEffects, operationModifiers, eventEffects, eventKinds, biomes, statusEffects, hazards, playablePlanetCount } from '../../data/planets.js';
 import { planetTimeScales } from '../../data/planet-time.js';
-import { biomeImages } from '../../data/biome-images.js';
-import { hazardImages } from '../../data/hazard-images.js';
+import { biomeImages, hazardImages } from '../../data/planet-thumbnails.js';
 import { hazardRenders, hazardThumbs } from '../../data/hazard-renders.js';
 import { hazardScenes, sceneThumbs } from '../../data/hazard-scenes.js';
+import { renderItems } from '../list.js';
 import { html, render, raw, $, $$, badge, external, icon } from '../dom.js';
-import { L, T, lang } from '../../core/i18n.js';
+import { L, lang } from '../../core/i18n.js';
+import { formatRoute } from '../../core/route.js';
+import { indexedFields, scorer } from '../../core/search.js';
+import { planetTabs } from '../../core/planet-tabs.js';
 
-const TABS = [
-  { id: 'dss', name: L('민주주의 우주 정거장', 'Democracy Space Station'), icon: 'tab-dss' },
-  { id: 'conditions', name: L('환경 조건', 'Environment'), icon: 'tab-conditions' },
-  { id: 'hazards', name: L('환경 위험 요소', 'Hazards'), icon: 'tab-hazards' },
-  { id: 'modifiers', name: L('작전 제한 조건', 'Operation modifiers'), icon: 'tab-modifiers' },
-  { id: 'biomes', name: L('생물군계', 'Biomes'), icon: 'tab-biomes' },
-  { id: 'time', name: L('시간 배율', 'Clock speed'), icon: 'tab-time' },
-  { id: 'status', name: L('상태 이상', 'Status effects'), icon: 'tab-status' },
-];
+const TABS = planetTabs.map(([id, ko, en]) => ({ id, name: L(ko, en), icon: `tab-${id}` }));
 const FACTIONS = [
   { id: null, name: L('공통', 'Any faction') },
   { id: 'terminid', name: L('테르미니드', 'Terminids') },
   { id: 'automaton', name: L('오토마톤', 'Automatons') },
   { id: 'illuminate', name: L('일루미닛', 'Illuminate') },
 ];
-const state = { tab: 'dss', biome: '', timeSort: 'asc' }; // timeSort: rotation period order on the clock speed tab
+const state = { tab: 'dss', biome: '', planet: '', q: '', sector: '', reverse: false, timeSort: 'asc' };
 let root, ctx;
 
 const conditionById = new Map(conditions.map(item => [item.id, item]));
@@ -118,13 +113,17 @@ function modifiersTab() {
 
 function biomeCard(biome) {
   const image = biomeImages[biome.id];
+  const selected = biome.planets.find(planet => planet.en === state.planet);
   return html`<li class="info-item biome-item" id="biome-${biome.id}" ${biome.id === state.biome ? 'data-focus' : ''}>
     ${image ? html`<img class="biome-thumb" src="${image.src}" alt="" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">` : ''}
     <div class="info-body" style="grid-column:1/-1">
       <div class="armor-title"><h3>${title(biome)}</h3>${biome.archetype ? badge(lang === 'en' ? biome.archetype : biome.archetypeName ?? biome.archetype, 'outline') : ''}</div>${enLine(biome)}
       ${biome.description ? html`<p class="info-desc">${text(biome.description, biome.descriptionEn)}</p>` : ''}
-      <p class="armor-source">${L('대표 환경 조건', 'Typical conditions')}: ${biome.conditions.length ? biome.conditions.map((id, i) => html`${i ? ' · ' : ''}${T(conditionById.get(id).name)}`) : L('없음', 'None')}</p>
-      ${biome.planets.length ? html`<details class="biome-planets"><summary>${L(`행성 ${biome.planets.length}개`, `${biome.planets.length} ${biome.planets.length === 1 ? 'planet' : 'planets'}`)}</summary><p>${biome.planets.map((planet, i) => html`${i ? ' · ' : ''}${planetLink(planet)}`)}</p></details>` : ''}
+      <p class="armor-source">${L('대표 환경 조건', 'Typical conditions')}: ${biome.conditions.length ? biome.conditions.map((id, i) => html`${i ? ' · ' : ''}<a href="#/planets?tab=conditions&b=${id}">${title(conditionById.get(id))}</a>`) : L('없음', 'None')}</p>
+      ${biome.planets.length ? html`<details class="biome-planets" ${selected ? 'open' : ''}><summary>${L(`행성 ${biome.planets.length}개`, `${biome.planets.length} ${biome.planets.length === 1 ? 'planet' : 'planets'}`)}</summary>
+        <p>${biome.planets.map((planet, i) => html`${i ? ' · ' : ''}${planet === selected ? html`<mark>${planetLink(planet)}</mark>` : planetLink(planet)}`)}</p>
+        ${selected ? html`<p><a href="${formatRoute({ view: 'planets', query: { tab: 'time', q: selected.en } })}">${title(selected)} · ${L('시간 배율 보기', 'View clock speed')}</a></p>` : ''}
+      </details>` : ''}
       <p class="armor-source">${external(biome.wiki, L('위키 항목', 'Wiki page'), String(title(biome)))}</p>
     </div>
   </li>`;
@@ -148,21 +147,55 @@ const duration = minutes => {
   return h ? L(`${h}시간${m ? ` ${m}분` : ''}`, `${h} h${m ? ` ${m} min` : ''}`) : L(`${m}분`, `${m} min`);
 };
 
+const sectors = new Map();
+const clockRows = planetTimeScales.map(({ en, rate }) => {
+  const { planet, biome } = biomeOfPlanet.get(en);
+  sectors.set(planet.sectorEn, L(planet.sector, planet.sectorEn));
+  const names = [planet.name, en, planet.sector, planet.sectorEn, biome.name, biome.en];
+  return { planet, biome, rate, names };
+});
+
+const clockFields = indexedFields(row => row);
+
 function timeTab() {
-  return html`<p class="lede-note">${L('행성마다 현지 시각이 흐르는 속도가 다릅니다. 낮은 06시~18시, 밤은 18시~06시로 동일하며, 은하 지도의 시각 옆 해·달 아이콘이 이때 바뀝니다.',
-      'Each planet\'s local clock runs at its own speed. Day runs 06:00-18:00 and night 18:00-06:00 on every planet; the sun and moon icon beside the galaxy map clock switches at those hours.')}</p>
-    <div class="compare-scroll" role="region" aria-label="${L('행성별 시간 배율', 'Clock speed by planet')}" tabindex="0"><table class="compare-table time-table">
+  const hint = L('행성, 섹터, 생물군계 검색', 'Search planets, sectors or biomes');
+  return html`<p class="lede-note">${L('행성마다 현지 시각이 흐르는 속도가 다릅니다. 낮은 06시부터 18시까지, 밤은 18시부터 이튿날 06시까지입니다. 은하 지도에서 시각 옆 해와 달 아이콘이 이때 바뀝니다.',
+      'Each planet runs on its own clock. Day lasts from 06:00 to 18:00 and night from 18:00 to 06:00. The galaxy map switches between sun and moon icons at those hours.')}</p>
+    <div class="time-filters">
+      <label class="field">${icon('search', 18)}<input id="time-search" class="input" type="search" value="${state.q}" placeholder="${hint}" aria-label="${hint}" autocomplete="off"></label>
+      <select class="select" id="time-sector" aria-label="${L('섹터', 'Sector')}">
+        <option value="">${L('모든 섹터', 'All sectors')}</option>
+        ${[...sectors].sort((a, b) => a[1].localeCompare(b[1], lang)).map(([key, name]) => html`<option value="${key}" ${key === state.sector ? 'selected' : ''}>${name}</option>`)}
+      </select>
+      <label class="compare-diff"><input type="checkbox" id="time-reverse" ${state.reverse ? 'checked' : ''}>${L('거꾸로 흐르는 행성만', 'Backwards clocks only')}</label>
+      <button type="button" class="button ghost small" data-time-clear>${L('초기화', 'Reset')}</button>
+    </div>
+    <p class="empty" id="time-empty" hidden>${L('조건에 맞는 행성이 없습니다. 검색어나 섹터를 바꿔 보세요.', 'No matching planets. Try a different search or sector.')}</p>
+    <div class="compare-scroll" id="time-list" role="region" aria-label="${L('행성별 시간 배율', 'Clock speed by planet')}" tabindex="0"><table class="compare-table time-table">
       <thead><tr><th scope="col">${L('행성', 'Planet')}</th><th scope="col">${L('섹터', 'Sector')}</th><th scope="col">${L('생물군계', 'Biome')}</th><th scope="col">${L('배율', 'Rate')}</th><th scope="col" aria-sort="${state.timeSort === 'asc' ? 'ascending' : 'descending'}"><button type="button" class="th-sort" data-time-sort data-dir="${state.timeSort}">${L('자전주기', 'Rotation period')}</button></th></tr></thead>
-      <tbody>${[...planetTimeScales].sort((a, b) => (Math.abs(b.rate) - Math.abs(a.rate)) * (state.timeSort === 'asc' ? 1 : -1)).map(item => {
-        const { planet, biome } = biomeOfPlanet.get(item.en) ?? {};
-        const day = Math.round(1440 / Math.abs(item.rate));
-        return html`<tr ${item.rate < 0 ? 'data-reverse' : ''}><th scope="row">${planet ? planetLink(planet) : item.en}${planet && lang !== 'en' && planet.name !== planet.en ? html`<small>${planet.en}</small>` : ''}</th>
-          <td>${planet ? (lang === 'en' ? planet.sectorEn : html`${planet.sector}<small>${planet.sectorEn}</small>`) : '-'}</td>
-          <td>${biome ? html`<a href="#/planets?tab=biomes&b=${biome.id}">${title(biome)}</a>` : '-'}</td>
-          <td><b>${L(`${item.rate}배`, `${item.rate}x`)}</b>${item.rate < 0 ? html`<small>${L('거꾸로 흐름', 'runs backwards')}</small>` : ''}</td>
-          <td>${duration(day)}</td></tr>`;
-      })}</tbody>
+      <tbody></tbody>
     </table></div>`;
+}
+
+// Keep the controls mounted while typing (in particular while composing Korean).
+function renderClocks() {
+  const match = scorer(state.q);
+  const rows = clockRows.filter(row => (!state.sector || state.sector === row.planet.sectorEn)
+    && (!state.reverse || row.rate < 0) && (!state.q || match(clockFields(row))));
+  rows.sort((a, b) => (Math.abs(b.rate) - Math.abs(a.rate)) * (state.timeSort === 'asc' ? 1 : -1));
+  $('.planet-checked', root).textContent = L(`행성 ${playablePlanetCount}개 중 ${rows.length}개`, `${rows.length} of ${playablePlanetCount} planets`);
+  $('#time-empty', root).hidden = rows.length > 0;
+  $('#time-list', root).hidden = !rows.length;
+  renderItems($('.time-table tbody', root), rows, ({ planet, biome, rate }) => {
+    const link = formatRoute({ view: 'planets', query: { tab: 'biomes', b: biome.id, planet: planet.en } });
+    const biomeLink = html`<a href="${link}">${title(biome)}</a>`;
+    return html`<tr ${rate < 0 ? 'data-reverse' : ''}><th scope="row">${planetLink(planet)}${lang !== 'en' && planet.name !== planet.en ? html`<small>${planet.en}</small>` : ''}
+      <small class="time-location">${L(`${planet.sector} (${planet.sectorEn})`, planet.sectorEn)} · ${biomeLink}</small></th>
+      <td>${lang === 'en' ? planet.sectorEn : html`${planet.sector}<small>${planet.sectorEn}</small>`}</td>
+      <td>${biomeLink}</td>
+      <td><b>${L(`${rate}배`, `${rate}x`)}</b>${rate < 0 ? html`<small>${L('거꾸로 흐름', 'runs backwards')}</small>` : ''}</td>
+      <td>${duration(Math.round(1440 / Math.abs(rate)))}</td></tr>`;
+  });
 }
 
 // The wiki's damage type icons (Damage_*_Icon.svg, Dogo314) for the statuses (user request 2026-11-24); poison has
@@ -195,7 +228,7 @@ function openPictures(item) {
         ${models.length > 1 ? html`<div class="segmented" role="group" aria-label="${L('모델', 'Model')}">${models.map((model, i) => html`<button type="button" data-render-model="${i}" aria-pressed="${i === 0}">${scenes ? L(`장면 ${i + 1}`, `Scene ${i + 1}`) : L(`타입 ${i + 1}`, `Type ${i + 1}`)}</button>`)}</div>` : ''}
         ${views.length > 1 ? html`<div class="segmented" role="group" aria-label="${L('구도', 'View')}">${views.map(view => html`<button type="button" data-render-view="${view}" aria-pressed="${view === first}">${VIEW_NAMES[view]}</button>`)}</div>` : ''}
         ${models.map(([, shots], i) => shots.map(([view, src, width, height]) => html`<figure data-model="${i}" data-view="${view}"${i === 0 && view === first ? '' : raw(' hidden')}><img src="${src}" alt="${name} · ${VIEW_NAMES[view]}" width="${width}" height="${height}" decoding="async"></figure>`))}
-      </div></div>`, { wide: true, label: L(`${name} 2D 사진`, `${name} 2D photos`) });
+      </div></div>`, { wide: true, transient: true, label: L(`${name} 2D 사진`, `${name} 2D photos`) });
 }
 // The pictures' tabs sit in the side sheet, outside the page: listen there once.
 let sheetTabsBound = false;
@@ -217,37 +250,59 @@ const BODIES = { dss: dssTab, conditions: conditionsTab, hazards: hazardsTab, mo
 
 function renderTab() {
   for (const button of $$('[data-planet-tab]', root)) button.setAttribute('aria-pressed', String(button.dataset.planetTab === state.tab));
-  $('.planet-checked', root).textContent = state.tab === 'time' ? L(`행성 ${playablePlanetCount}개 중 ${planetTimeScales.length}개`, `${planetTimeScales.length} of ${playablePlanetCount} planets`) : '';
   render($('#planet-body', root), BODIES[state.tab]());
+  if (state.tab === 'time') renderClocks();
+  else $('.planet-checked', root).textContent = '';
   const marked = state.biome && ($(`#biome-${state.biome}`, root) || $(`#planet-${state.biome}`, root));
-  if (marked) requestAnimationFrame(() => marked.scrollIntoView({ block: 'center' }));
+  if (marked) requestAnimationFrame(() => ($('mark', marked) || marked).scrollIntoView({ block: 'center' }));
 }
 
-const syncUrl = () => ctx.replace({ view: 'planets', query: { tab: state.tab === 'dss' ? '' : state.tab, b: state.biome } });
+function syncUrl() {
+  const query = state.tab === 'time'
+    ? { tab: 'time', q: state.q, sector: state.sector, reverse: state.reverse ? '1' : '', sort: state.timeSort === 'desc' ? 'desc' : '' }
+    : { tab: state.tab === 'dss' ? '' : state.tab, b: state.biome, planet: state.planet };
+  ctx.replace({ view: 'planets', query });
+}
 
 export function mount(container, context) {
   root = container; ctx = context;
   render(root, html`<div class="page-head"><div><div class="eyebrow">Planets</div><h1>${L('행성', 'Planets')}</h1>
     <p>${L('출격할 행성의 민주주의 우주 정거장, 환경 조건, 환경 위험 요소, 작전 제한 조건, 생물군계, 시간 배율, 상태 이상을 정리했습니다.', 'The Democracy Space Station, environmental conditions, hazards, operation modifiers, biomes, clock speeds and status effects of the planets you drop on.')}</p></div></div>
     <div class="planet-head"><div class="segmented planet-tabs" role="group" aria-label="${L('행성 정보', 'Planet info')}">${TABS.map(tab => html`<button type="button" data-planet-tab="${tab.id}">${icon(tab.icon, 16)} ${tab.name}</button>`)}</div>
-      <span class="planet-checked"></span></div>
+      <span class="planet-checked" role="status"></span></div>
     <div id="planet-body"></div>`);
   bindSheetTabs();
+  root.addEventListener('input', event => {
+    const field = event.target;
+    if (field.id === 'time-search') state.q = field.value;
+    else if (field.id === 'time-sector') state.sector = field.value;
+    else if (field.id === 'time-reverse') state.reverse = field.checked;
+    else return;
+    renderClocks(); syncUrl();
+  });
   root.addEventListener('click', event => {
     const pictures = event.target.closest('[data-hazard-pictures]');
     if (pictures) {
       openPictures(hazards.find(item => item.id === pictures.dataset.hazardPictures));
       return;
     }
-    if (event.target.closest('[data-time-sort]')) {
+    const sort = event.target.closest('[data-time-sort]');
+    if (sort) {
       state.timeSort = state.timeSort === 'asc' ? 'desc' : 'asc';
-      render($('#planet-body', root), timeTab());
-      $('[data-time-sort]', root).focus();
+      sort.dataset.dir = state.timeSort;
+      sort.closest('th').setAttribute('aria-sort', state.timeSort === 'asc' ? 'ascending' : 'descending');
+      renderClocks(); syncUrl();
+      return;
+    }
+    if (event.target.closest('[data-time-clear]')) {
+      update({ query: { tab: 'time' } });
+      syncUrl();
+      $('#time-search', root).focus();
       return;
     }
     const button = event.target.closest('[data-planet-tab]');
     if (!button) return;
-    state.tab = button.dataset.planetTab; state.biome = '';
+    state.tab = button.dataset.planetTab; state.biome = ''; state.planet = '';
     renderTab(); syncUrl();
   });
 }
@@ -256,5 +311,10 @@ export function update(route) {
   const q = route.query;
   state.tab = TABS.some(tab => tab.id === q.tab) ? q.tab : 'dss';
   state.biome = focusIds.has(q.b) ? q.b : '';
+  state.planet = state.tab === 'biomes' && biomeOfPlanet.get(q.planet)?.biome.id === state.biome ? q.planet : '';
+  state.q = q.q || '';
+  state.sector = sectors.has(q.sector) ? q.sector : '';
+  state.reverse = q.reverse === '1';
+  state.timeSort = q.sort === 'desc' ? 'desc' : 'asc';
   renderTab();
 }

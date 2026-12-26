@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { stratagems, categories, apBands, apBandOf } from '../dist/core/catalog.js';
-import { search, stratagemFields, personalNames, initials, normalize, collabKeywords } from '../dist/core/search.js';
+import { indexedFields, search, scorer, stratagemFields, personalNames, initials, normalize, collabKeywords } from '../dist/core/search.js';
 import { personalWeapons } from '../dist/data/personal-weapons.js';
 import { parseRoute, formatRoute } from '../dist/core/route.js';
 import { josa, countText, outcomeOf, reasonText, aimText, countsByStage } from '../dist/core/explain.js';
@@ -198,8 +198,14 @@ ok(names('반톤')[0] === '이글 500kg 폭탄', 'alias search');
 ok(search(personalWeapons, '석궁', item => ({ names: personalNames(item), text: [] }))[0]?.id === 'exploding-crossbow', 'weapon alias: 석궁 finds the Exploding Crossbow');
 ok(names('500').length === 1, 'digits do not match in any order');
 ok(names('AC-8')[0] === '오토캐넌', 'code search');
+const reversed = [...stratagems].reverse();
+ok(search(reversed, 'B1', stratagemFields)[0].id === 'supply-pack', 'exact B-1 beats B-100 regardless of order');
+ok(search(reversed, 'Machine Gun', stratagemFields)[0].id === 'machine-gun', 'title without code beats Heavy Machine Gun');
 ok(initials('궤도 정밀') === 'ㄱㄷㅈㅁ', 'initials');
 ok(normalize('ＡＢ ㄱ') === 'abㄱ', 'NFKC folding keeps typed consonants');
+ok(normalize('AR‑23 “LiBerator”') === 'ar23liberator', 'pasted names can have book quotes and non-breaking hyphens');
+ok(search(['타격', '타타격'], '격타타', name => ({ names: [name] })).join() === '타타격', 'reordered syllables must occur as many times as typed');
+ok(search(['리버레이터 카빈', '리버레이터'], '리버레이터', name => ({ names: [name] }))[0] === '리버레이터', 'exact match beats a prefix');
 ok(names('').length === stratagems.length, 'empty query keeps everything');
 // A collab game named outright (word or full initials) lists that collab's items first, keeping the rest.
 const collabItems = [{ name: '위험물 전문가' }, { name: '충격 방지 패드, 위험물' }, { name: '머시너리 갑옷', keywords: ['워해머', 'Warhammer'] }];
@@ -213,6 +219,23 @@ const duneItems = [{ name: '디에스컬레이터' }, { name: '크리스나이�
 const duneFind = query => search(duneItems, query, item => ({ names: [item.name], keywords: item.keywords })).map(item => item.name);
 ok(duneFind('듄').join() === '크리스나이프' && duneFind('dune').join() === '크리스나이프', '듄 and Dune find the Desert Legionnaires items');
 ok(duneFind('ㄷ').join() === '디에스컬레이터', 'one consonant does not name a collab');
+
+// The palette and catalogs reuse indexed fields. Keep the exact same score
+// for reordered names, code variants, optional fields and joined descriptions.
+const searchCases = [
+  ...stratagems.map(item => stratagemFields(item)),
+  ...personalWeapons.map(w => ({ names: personalNames(w) })),
+  ...[...collabItems, ...duneItems].map(item => ({ names: [item.name], keywords: item.keywords })),
+  { names: [null, '타타격'], text: ['긴 설명'.repeat(120), null, '마지막 구절'] },
+];
+let indexed = 0;
+const entryOf = indexedFields(item => { indexed++; return item; });
+for (const query of ['', 'ＡＲ‑２３', '일', 'B1', 'Machine Gun', '워해', 'ㅇㅎㅁ', 'ㄷ', 'ㄱㄷㅈㅁ', 'ㅇㄾ', '격타타', '해머', 'Dune', '설명 마지막', '---']) {
+  const score = scorer(query);
+  assert.deepEqual(searchCases.map(entryOf).map(score), searchCases.map(score), 'indexed search: ' + query);
+}
+assert.equal(indexed, searchCases.length);
+assert.notEqual(search(searchCases, '', entryOf), searchCases, 'sorting an empty search cannot reorder source data');
 
 // --- Routing -----------------------------------------------------------------------
 const route = parseRoute('#/enemy/charger?w=autocannon&m=aphet');
@@ -275,7 +298,8 @@ for (const [file, seen] of urls) ok(seen.size === 1, `${file} is requested under
   for (const view of VIEWS) {
     const { all, en } = modules[view];
     ok(all.includes('ui/main.js') && all.includes(`ui/views/${view}.js`) && en.includes('i18n/en-loader.js'), `${view}: its own module and the English loader are listed`);
-    ok(en.some(file => file.startsWith('i18n/en/')) || view === 'planets', `${view}: its English is listed`);
+    if (view === 'outposts') ok(all.includes('data/outpost-targets.js') && !en.some(file => file.startsWith('i18n/en/')), 'outpost labels are bilingual');
+    else ok(en.some(file => file.startsWith('i18n/en/')) || view === 'planets', `${view}: its English is listed`);
     assert.deepEqual(list.views[view].map(part => part.map(i => list.files[i].slice(2).split('?')[0])), [all, en], `${view}: index.html has the same list`); checks++;
   }
   ok(modules.enemy.all.includes('data/blast-pieces.js') && !modules.gear.all.includes('data/blast-pieces.js'), 'blast data only where the view waits for it');

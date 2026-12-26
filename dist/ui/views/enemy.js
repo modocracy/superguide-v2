@@ -7,11 +7,10 @@ import { stickyInTop, topBarButton } from '../sheet-top.js';
 import { personalProfiles, personalUnsupported } from '../../core/personal-combat.js';
 import { personalWeapons } from '../../data/personal-weapons.js';
 import { weaponImages } from '../../data/weapon-images.js';
-import { pickerEnemyImages } from '../../data/selector-images.js';
+import { pickerEnemyImages } from '../../data/enemy-portraits.js';
 import { enemyListThumbs } from '../../data/enemy-list-thumbs.js';
-import { renderGallery, renderMoreModels } from '../../data/enemy-render-images.js';
 import { modelTabName } from './enemy-model-names.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
 import { enemyPages, difficultyNames } from '../../data/enemy-pages.js';
 import { ignitionOf } from '../../data/enemy-ignition.js';
 import { enemyGameStats, helldiverStats } from '../../data/game-catalog.js';
@@ -28,9 +27,10 @@ import { ballisticsOf, falloffAt, fallsWithRange } from '../../core/ballistics.j
 import { passesThrough, passThroughShots } from '../../core/pass-through.js';
 import { farthestReach, lobText, reachAt, reachText } from '../../core/reach.js';
 import { wikiReference } from '../../core/factions.js';
-import { search } from '../../core/search.js';
+import { indexedFields, search } from '../../core/search.js';
+import { markCurrent, renderItems } from '../list.js';
 import { num, pct, unitOf, outcomeOf, countText, attackStats, assumptionText, aimText, routeNotes, assumptionSummary, assumptionTag, deliveryOf, josa, stageName, stageCount, countsByStage } from '../../core/explain.js';
-import { html, raw, render, $, $$, icon, badge, external } from '../dom.js';
+import { html, raw, render, $, $$, icon, badge, external, reloadPrompt } from '../dom.js';
 import { L, T, lang } from '../../core/i18n.js';
 import { displayName } from '../gear-shared.js';
 import { modeIcon } from '../mode-icons.js';
@@ -176,11 +176,19 @@ const countLine = (c, count) => { const kind = hitKind(c); return L(`${kind.per}
 const PRIMARY_HITS = [['blast', L('주탄 폭발만', 'Main projectile explosion only')], ['direct', L('주탄 직격 + 폭발', 'Main projectile impact + explosion')], ['none', L('주탄 피해 없음', 'No main projectile damage')]];
 
 // --- Ranking ----------------------------------------------------------------------
+// Each list retains every weapon's per-part calculations. Keep enough recent
+// lists for one enemy at all group/distance combinations, even after a long visit.
+const MAX_RANK_LISTS = GROUPS.length * DISTANCES.length;
 const rankCache = new Map();
 const PREFERRED_MODE = { variable: 'total' };
 function rankWeapons(enemy, shieldCleared, group = state.group) {
   const key = `${enemy.id}|${shieldCleared}|${group}|${state.distance}`;
-  if (rankCache.has(key)) return rankCache.get(key);
+  const cached = rankCache.get(key);
+  if (cached) {
+    rankCache.delete(key);
+    rankCache.set(key, cached);
+    return cached;
+  }
   const entries = weaponsOf[group].map((weapon, order) => {
     const profile = profileOf(weapon.id);
     if (!profile) return { weapon, order, status: 'unsupported', reason: unsupportedOf(weapon.id) };
@@ -214,6 +222,7 @@ function rankWeapons(enemy, shieldCleared, group = state.group) {
   const tier = entry => ({ route: 0, assume: 1, far: 2, none: 3, unsupported: 4 })[entry.status];
   const lead = entry => tacticOf(entry.reference, entry.best) || entry.best;
   entries.sort((a, b) => tier(a) - tier(b) || (a.status === 'route' ? lead(a).hits - lead(b).hits || Number(lead(a).outcome !== 'kill') - Number(lead(b).outcome !== 'kill') : a.status === 'far' ? b.reach.max - a.reach.max : 0) || a.order - b.order);
+  if (rankCache.size >= MAX_RANK_LISTS) rankCache.delete(rankCache.keys().next().value);
   rankCache.set(key, entries);
   return entries;
 }
@@ -235,15 +244,28 @@ const weaponIcon = (id, size = 34) => weaponImages[id]
   ? html`<span class="w-thumb${thumbShape(weaponImages[id])}" style="width:${size}px;height:${size}px"><img src="${weaponImages[id].src}" alt="" loading="lazy" decoding="async"${thumbShape(weaponImages[id]) === ' tall' ? raw(` style="height:${Math.round(size * 1.25)}px"`) : ''}></span>`
   : html`<img class="strat-icon" style="width:${size}px;height:${size}px" src="${stratagemIcons[id]?.src}" alt="" width="${size}" height="${size}" loading="lazy">`;
 
+const enemyFields = indexedFields(enemy => ({
+  names: [enemy.name, T(enemy.name), enemy.id.replaceAll('-', ' ')], text: [enemy.faction, T(enemy.faction)],
+}));
+
+function pickerRow(enemy) {
+  if (enemy.heading) return html`<div class="picker-group" data-faction="${enemy.heading}">${factionIcon(FACTION_IDS[enemy.heading])}${enemy.heading} · ${enemy.count}</div>`;
+  return html`<button class="picker-item" type="button" data-enemy="${enemy.id}" aria-current="${enemy.id === state.enemy}">${portrait(enemy, '', false, true)}<span>${enemy.name}${sizeTag(enemy)}${enemy.id.startsWith('voteless-') ? html`<small>${L('체형별 수치 · 공통 이미지', 'Stats per build · shared image')}</small>` : ''}</span></button>`;
+}
+
 function renderPicker() {
   const q = state.q;
+  const input = $('#enemy-q', root);
+  if (input.value !== q) input.value = q;
   let list = enemies.filter(enemy => !state.faction || enemy.faction === state.faction);
-  if (q) list = search(list, q, enemy => ({ names: [enemy.name, T(enemy.name), enemy.id.replaceAll('-', ' ')], text: [enemy.faction, T(enemy.faction)] }));
+  if (q) list = search(list, q, enemyFields);
   const groups = q ? [[L('검색 결과', 'Results'), list]] : FACTIONS.map(faction => [faction, list.filter(enemy => enemy.faction === faction)]).filter(([, items]) => items.length);
-  render($('#enemy-list', root), groups.length && list.length ? groups.map(([name, items]) => html`
-    <div class="picker-group" data-faction="${name}">${factionIcon(FACTION_IDS[name])}${name} · ${items.length}</div>
-    ${items.map(enemy => html`<button class="picker-item" type="button" data-enemy="${enemy.id}" aria-current="${enemy.id === state.enemy}">${portrait(enemy, '', false, true)}<span>${enemy.name}${sizeTag(enemy)}${enemy.id.startsWith('voteless-') ? html`<small>${L('체형별 수치 · 공통 이미지', 'Stats per build · shared image')}</small>` : ''}</span></button>`)}`)
-    : html`<p class="empty" style="padding:24px 8px">${L('찾는 적이 없습니다.', 'No enemy found.')}</p>`);
+  // Headers are specific to the current counts. Portrait buttons are stable.
+  const rows = list.length ? groups.flatMap(([heading, items]) => [{ heading, count: items.length }, ...items]) : [];
+  renderItems($('#enemy-list', root), rows, pickerRow, {
+    empty: html`<p class="empty" style="padding:24px 8px">${L('찾는 적이 없습니다.', 'No enemy found.')}</p>`,
+    current: (node, enemy) => (node.getAttribute('aria-current') === 'true') === (enemy.id === state.enemy),
+  });
   for (const button of $$('[data-faction-filter]', root)) button.setAttribute('aria-pressed', String(button.dataset.factionFilter === state.faction));
   $('.picker', root).classList.toggle('collapsed', !state.pickerOpen);
   $('[data-picker-toggle]', root).setAttribute('aria-expanded', String(state.pickerOpen));
@@ -312,10 +334,9 @@ function renderExtraPanels(enemy) {
     if (gen !== extraGen || ctx.route.view !== 'enemy' || state.enemy !== enemy.id) return;
     render(box, html`${mod.partInfo(enemy, state.partsOpen)}${mod.attacks(enemy, state.attacksOpen)}`);
   }).catch(error => {
-    // The shells say so in place of 'Loading…'; another enemy fetches the module again.
-    console.error(error);
     if (gen !== extraGen || ctx.route.view !== 'enemy' || state.enemy !== enemy.id) return;
-    for (const note of $$('p.faint', box)) note.textContent = L('불러오지 못했습니다. 연결을 확인한 뒤 새로 고침해 주세요.', 'This could not be loaded. Check your connection and reload the page.');
+    console.error(error);
+    render(box, reloadPrompt(L('부위 정보와 공격 패턴을 불러오지 못했습니다.', 'Part info and attacks could not be loaded.')));
   });
 }
 
@@ -340,7 +361,7 @@ function hero(enemy) {
     ...(info?.reinforcements ? [[L('증원 호출', 'Calls reinforcements'), REINFORCEMENTS[info.reinforcements]]] : []),
   ];
   // A small button at the panel's top left opens the enemy's 2D renders large in the side sheet (user request 2026-12-03).
-  const zoom = renderGallery[enemy.id]?.length ? html`<button class="icon-button hero-zoom" type="button" data-render-gallery aria-label="${L('썸네일 이미지 크게 보기', 'View the picture large')}" title="${L('썸네일 이미지 크게 보기', 'View the picture large')}">${icon('expand', 16)}</button>` : '';
+  const zoom = pickerEnemyImages[enemy.id]?.gallery ? html`<button class="icon-button hero-zoom" type="button" data-render-gallery aria-label="${L('썸네일 이미지 크게 보기', 'View the picture large')}" title="${L('썸네일 이미지 크게 보기', 'View the picture large')}">${icon('expand', 16)}</button>` : '';
   return html`<section class="panel enemy-hero" data-faction="${enemy.faction}">
     ${zoom}${portrait(enemy, '', true)}
     <div><span class="faction-tag">${factionIcon(FACTION_IDS[enemy.faction])}${enemy.faction}${sub ? html` · ${factionIcon(sub.id, sub.side)}${sub.name}` : ''}</span>${sizeTag(enemy)}<h1>${enemy.name}</h1>
@@ -808,16 +829,12 @@ function openCompare(keepScroll = false) {
   if (compare.picks.length < 2) return;
   const label = L('같은 적 기준 무기 비교', 'Weapon comparison against one enemy');
   if (sheetView) { sheetView = 'compare'; showSheet(compareContent(), label, keepScroll); }
-  else { ctx.openSheet(compareContent(), { wide: true, label, keepScroll }); stickySheet(); }
+  else { ctx.openSheet(compareContent(), { wide: true, transient: true, label, keepScroll }); stickySheet(); }
 }
 let sheetListener = null;
 
 function syncPickerSelection() {
-  for (const button of $$('[data-enemy]', root)) {
-    const active = button.dataset.enemy === state.enemy;
-    if (active) button.setAttribute('aria-current', 'true');
-    else button.removeAttribute('aria-current');
-  }
+  markCurrent(root, 'data-enemy', state.enemy);
   $('.picker', root)?.classList.toggle('collapsed', !state.pickerOpen);
   $('[data-picker-toggle]', root)?.setAttribute('aria-expanded', String(state.pickerOpen));
   const current = $('#picker-current', root);
@@ -840,7 +857,7 @@ function renderMain() {
   if (sheetView === 'matchup') showMatchupSheet(true);
 }
 
-const urlQuery = () => ({ g: state.group === 'support' ? null : state.group, w: state.weapon, m: state.weapon ? state.mode : null, shield: state.shield ? null : '0', r: state.distance || null });
+const urlQuery = () => ({ q: state.q, f: FACTION_IDS[state.faction], g: state.group === 'support' ? null : state.group, w: state.weapon, m: state.weapon ? state.mode : null, shield: state.shield ? null : '0', r: state.distance || null });
 function syncUrl() {
   ctx.replace({ view: 'enemy', id: state.enemy, query: urlQuery() });
 }
@@ -941,10 +958,16 @@ function switchView(button) {
 }
 // The large pictures and, where the site has the enemy's model, the 3D model, one at a time by the part sheets' tabs
 // (user request 2026-12-22).
+function pictureFailed(error) {
+  console.error(error);
+  if (ctx.route.view === 'enemy') ctx.toast(L('사진을 불러오지 못했습니다. 연결을 확인한 뒤 새로 고침해 주세요.', 'Photos could not be loaded. Check your connection and reload the page.'));
+}
 async function openGallery() {
-  const enemy = enemyById.get(state.enemy), shots = renderGallery[enemy.id] ?? [];
-  const mod = await loadExtra();
-  if (ctx.route.view !== 'enemy' || state.enemy !== enemy.id) return;
+  const enemy = enemyById.get(state.enemy);
+  const owner = root;
+  const [mod, { renderGallery, renderMoreModels }] = await Promise.all([loadExtra(), import('../../data/enemy-render-images.js')]);
+  if (owner !== root || ctx.route.view !== 'enemy' || state.enemy !== enemy.id || document.querySelector('dialog[open]')) return;
+  const shots = renderGallery[enemy.id] ?? [];
   const pictures = L('2D 사진', '2D photos');
   showSheet(html`<div class="sheet-top"><span>${enemy.name} · <span data-view-title>${pictures}</span></span><button class="icon-button" type="button" data-close aria-label="${L('닫기', 'Close')}" title="${L('닫기', 'Close')}">${icon('close', 18)}</button></div>
     <div class="sheet-content image-viewer render-gallery"><h2 id="sheet-title" style="font-size:20px">${enemy.name}</h2>
@@ -1035,7 +1058,6 @@ export function mount(container, context) {
   </div>
   <div id="enemy-tray" class="tray" hidden></div>`);
 
-  renderPicker();
   listenToSheet();
   if (!pickerFitBound) {
     pickerFitBound = true;
@@ -1044,9 +1066,9 @@ export function mount(container, context) {
   }
   requestAnimationFrame(fitPicker);
   const input = $('#enemy-q', root);
-  input.addEventListener('input', () => { state.q = input.value; renderPicker(); });
+  input.addEventListener('input', () => { state.q = input.value; renderPicker(); syncUrl(); });
   input.addEventListener('keydown', event => {
-    if (event.key === 'Enter') { const first = $('[data-enemy]', root); if (first) first.click(); }
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) { const first = $('[data-enemy]', root); if (first) first.click(); }
   });
   // <details> toggle does not bubble: listen in the capture phase.
   root.addEventListener('toggle', event => {
@@ -1093,7 +1115,7 @@ function bindListKeys() {
       const filters = $$('[data-faction-filter]', root).map(button => button.dataset.factionFilter);
       const i = Math.max(filters.indexOf(state.faction), 0);
       state.faction = filters[(i + (event.key === 'ArrowRight' ? 1 : -1) + filters.length) % filters.length];
-      renderPicker();
+      renderPicker(); syncUrl();
       return;
     }
     const items = $$('[data-enemy]', root).map(button => button.dataset.enemy);
@@ -1142,12 +1164,14 @@ function onClick(event) {
   if (!target) return;
   if (target.dataset.enemy) {
     state.pickerOpen = false;
-    ctx.go({ view: 'enemy', id: target.dataset.enemy, query: urlQuery() });
+    // Choosing the current enemy has no hashchange to collapse the mobile list.
+    if (target.dataset.enemy === state.enemy) syncPickerSelection();
+    else ctx.go({ view: 'enemy', id: target.dataset.enemy, query: urlQuery() });
   } else if (target.dataset.groupPick) {
     state.group = target.dataset.groupPick;
     if (weaponById.get(state.weapon)?.group !== state.group) { state.weapon = null; state.mode = null; resetAssumption(); }
     renderMain(); syncUrl();
-  } else if (target.dataset.factionFilter != null) { state.faction = target.dataset.factionFilter; renderPicker(); }
+  } else if (target.dataset.factionFilter != null) { state.faction = target.dataset.factionFilter; renderPicker(); syncUrl(); }
   else if (target.hasAttribute('data-picker-toggle')) { state.pickerOpen = !state.pickerOpen; renderPicker(); if (state.pickerOpen) $('#enemy-q', root).focus(); }
   else if (target.dataset.weapon) {
     // A new history entry, so Back closes the sheet (update opens it from the URL).
@@ -1157,11 +1181,11 @@ function onClick(event) {
     state.distance = Number(target.dataset.distance); renderMain(); syncUrl();
   } else if (target.dataset.modePick) {
     state.weapon ||= selectedWeaponId(); state.mode = target.dataset.modePick; resetAssumption(); renderMain(); syncUrl();
-  } else if (target.hasAttribute('data-render-gallery')) openGallery();
+  } else if (target.hasAttribute('data-render-gallery')) openGallery().catch(pictureFailed);
   else if (target.dataset.viewTab) switchView(target);
   else if (target.dataset.galleryModel != null || target.dataset.galleryView) switchGallery(target);
-  else if (target.dataset.photo) openPhotos(target.dataset.photo);
-  else if (target.dataset.anatomy) openAnatomy(Number(target.dataset.anatomy));
+  else if (target.dataset.photo) openPhotos(target.dataset.photo).catch(pictureFailed);
+  else if (target.dataset.anatomy) openAnatomy(Number(target.dataset.anatomy)).catch(pictureFailed);
   else if (target.dataset.compareAdd) togglePick(target.dataset.compareAdd, target.dataset.compareMode);
   else if (target.hasAttribute('data-compare-clear')) { compare.picks = []; compare.part = ''; renderMain(); }
   else if (target.hasAttribute('data-compare-open')) { compare.part = ''; openCompare(); }
@@ -1197,20 +1221,24 @@ export function update(route) {
   const modes = profileOf(weapon)?.modes || [];
   // A linked weapon decides its group; otherwise the query (or support) does.
   state.group = weapon ? weaponById.get(weapon).group : GROUPS.some(group => group.id === route.query.g) ? route.query.g : 'support';
-  if (weapon !== state.weapon) resetAssumption();
+  const mode = modes.some(mode => mode.id === route.query.m) ? route.query.m : null;
+  if (weapon !== state.weapon || mode !== state.mode) resetAssumption();
+  const q = route.query.q || '';
+  const faction = FACTIONS.find(name => FACTION_IDS[name] === route.query.f) || '';
+  const pickerChanged = !renderedTopKey || q !== state.q || faction !== state.faction;
   const switched = state.shown && enemy !== state.enemy;
   Object.assign(state, {
-    enemy, weapon, shown: true,
-    mode: modes.some(mode => mode.id === route.query.m) ? route.query.m : weapon ? state.weapon === weapon ? state.mode : null : null,
+    enemy, weapon, mode, q, faction, shown: true,
     shield: route.query.shield !== '0',
     distance: DISTANCES.includes(Number(route.query.r)) ? Number(route.query.r) : 0,
   });
+  if (pickerChanged) renderPicker();
+  if (!weapon && sheetView) { sheetView = null; state.pushedMatchup = false; ctx.closeSheet(); }
   renderMain();
   if (route.id !== enemy) syncUrl();
   // A weapon in the URL (a picked row, or a link from the gear or stratagem details) opens its
   // calculation; Back to a URL without one closes it.
   if (state.weapon && !sheetView) { state.openedDistance = state.distance; showMatchupSheet(); }
-  else if (!state.weapon && sheetView) { sheetView = null; state.pushedMatchup = false; ctx.closeSheet(); }
   // After picking another enemy, bring its summary into view.
   const main = $('#enemy-main', root);
   if (switched && main.getBoundingClientRect().top < 0) main.scrollIntoView({ block: 'start' });
