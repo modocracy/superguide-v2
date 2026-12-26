@@ -49,6 +49,66 @@ try {
   assert.equal(loadout.ar, '');
   click({ loLoad: '0' });
   assert.equal(loadout.ar, armors[0].id);
+
+  // A blank name should never overwrite an existing entry, including after a deletion.
+  blocked = false;
+  const entries = () => JSON.parse(saved.get('hd2-loadouts'));
+  const draft = { value: 'a"&<b>' };
+  panel.querySelector = selector => selector === '#lo-save-name' ? draft : null;
+  click({ loFaction: 'automaton' });
+  assert.match(panel.innerHTML, /value="a&quot;&amp;&lt;b&gt;"/, 'preserve the unsaved name when rebuilding the panel');
+  submit('로드아웃 2');
+  assert.equal(draft.value, '');
+  click({ loDelete: '0' });
+  click({ loFaction: 'terminid' });
+  submit('  ');
+  assert.deepEqual(entries().map(x => [x.name, x.f]), [['로드아웃 2', 'automaton'], ['로드아웃 1', 'terminid']]);
+  const originalList = entries();
+  submit('로드아웃 2');
+  assert.equal(entries()[0].f, 'terminid');
+  assert.match(panel.innerHTML, /덮어쓰기 취소/);
+  click({}, 'data-lo-restore');
+  assert.deepEqual(entries(), originalList);
+  click({ loDelete: '1' });
+  assert.match(panel.innerHTML, /삭제 취소/);
+  blocked = true;
+  click({}, 'data-lo-restore');
+  assert.equal(entries().length, 1, 'failed undo keeps the saved list and retry action');
+  assert.match(panel.innerHTML, /삭제 취소/);
+  blocked = false;
+  click({}, 'data-lo-restore');
+  assert.deepEqual(entries(), originalList);
+  saved.set('hd2-loadouts', JSON.stringify([...originalList].reverse()));
+  click({ loDelete: '0' });
+  assert.match(messages.at(-1), /목록이 바뀌어/);
+  assert.deepEqual(entries(), [...originalList].reverse(), 'a stale tab cannot delete another entry');
+  saved.set('hd2-loadouts', '{broken');
+  submit('새로 저장');
+  assert.equal(saved.get('hd2-loadouts'), '{broken', 'leave unreadable stored data alone');
+  saved.set('hd2-loadouts', JSON.stringify([...originalList].reverse()));
+  delete panel.querySelector;
+  // A checkbox toggled in one tab must not replace another tab's entire list.
+  const ownedKey = 'hd2-owned-warbonds';
+  const boxes = ['first', 'second', 'other'].map(owned => ({ dataset: { owned } }));
+  const owned = { addEventListener(type, handler) { this[type] = handler; }, querySelectorAll: () => boxes };
+  mocks.document.querySelector = () => ({ querySelector: () => owned });
+  options.ctx.openSheet = () => {};
+  click({}, 'data-lo-owned');
+  const tick = (id, checked) => owned.change({ target: { dataset: { owned: id }, checked } });
+  saved.set(ownedKey, '["other"]');
+  tick('first', true);
+  assert.deepEqual(JSON.parse(saved.get(ownedKey)), ['other', 'first']);
+  assert.deepEqual(boxes.map(input => input.checked), [true, false, true]);
+  blocked = true;
+  tick('second', true);
+  assert.equal(boxes[1].checked, true, 'a blocked write still works in this tab');
+  assert.deepEqual(JSON.parse(saved.get(ownedKey)), ['other', 'first']);
+  blocked = false;
+  tick('first', false);
+  assert.deepEqual(JSON.parse(saved.get(ownedKey)), ['other', 'second'], 'retry pending edits on the next change');
+  saved.set(ownedKey, '{broken');
+  tick('other', false);
+  assert.equal(saved.get(ownedKey), '{broken', 'do not replace an unreadable preferences list');
   assert.ok([...missionHellbombSites].every(id => structures.some(s => s.id === id)));
   const upcoming = new Set(Object.entries(warbondSources).filter(([, source]) => source.unreleased).map(([key]) => key.split('/')[1]));
   const suggestions = new Set();
@@ -85,11 +145,14 @@ try {
   const sources = Object.values(warbondSources);
   assert.ok(!sources.some(item => item.unreleased && item.id === armor.source.warbondId));
   const entry = { name: 'old', p: 'senator', ar: 'missing', st: ['quasar', 'hellbomb', 'quasar', 'eagle-500kg'], f: 'missing' };
-  saved.set('hd2-loadouts', JSON.stringify([entry]));
+  const damaged = JSON.stringify([null, entry, 42]);
+  saved.set('hd2-loadouts', damaged);
   const { renderLoadout: fromStorage } = await import('../dist/ui/views/gear-loadout.js?storage');
   let beforeUrlSync;
   await fromStorage({ ...panel, dataset: {} }, { ...options, onChange: () => { beforeUrlSync = structuredClone(loadout); } });
   click({ loLoad: '0' });
+  submit('preserve existing data');
+  assert.equal(saved.get('hd2-loadouts'), damaged, 'load usable entries without replacing a partially invalid list');
   assert.deepEqual(beforeUrlSync, { p: '', s: '', g: '', ar: '', st: ['quasar', '', '', 'eagle-500kg'], f: 'terminid' });
 } finally {
   for (const key of Object.keys(mocks)) {
@@ -97,4 +160,4 @@ try {
     else delete globalThis[key];
   }
 }
-console.log('PASS loadout UI: armor-only actions, blocked storage, sharing, restored slots, pinned draws and three factions.');
+console.log('PASS loadout UI: armor-only actions, storage conflicts, undo, naming, sharing, restored slots, pinned draws and three factions.');

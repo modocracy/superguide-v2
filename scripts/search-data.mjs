@@ -5,6 +5,8 @@ import { personalWeapons } from '../dist/data/personal-weapons.js';
 import { weaponImages } from '../dist/data/weapon-images.js';
 import { warbonds, warbondTiers } from '../dist/data/warbonds.js';
 import { warbondItemImages } from '../dist/data/warbond-item-images.js';
+import { warbondSources } from '../dist/data/warbond-sources.js';
+import { outposts } from '../dist/data/outposts.js';
 import { armors, armorPassives, armorWeights } from '../dist/data/armor.js';
 import { armorImages } from '../dist/data/armor-images.js';
 import { superstorePages } from '../dist/data/superstore.js';
@@ -28,13 +30,16 @@ const tiles = (pages, keep) => pages.flatMap(page => page.items.map((item, i) =>
 export function searchDataSource() {
   // Keep both the searchable English name and any dictionary override used for display (e.g. 증원).
   const named = ({ name, en }) => ({ name, en: en ?? english[name], labelEn: en && en !== english[name] ? english[name] : undefined });
-  const planetLists = ['conditions', 'gloomLevels', 'specialEffects', 'operationModifiers', 'eventEffects', 'hazards', 'statusEffects', 'biomes'];
+  const planetLists = ['conditions', 'gloomLevels', 'specialEffects', 'operationModifiers', 'eventEffects', 'eventKinds', 'hazards', 'statusEffects', 'biomes'];
+  const sectors = new Map(planets.biomes.flatMap(b => b.planets.map(p => [p.sectorEn, p.sector])));
   const data = {
-    stratagems: stratagems.map(s => ({ id: s.id, ...named(s), category: s.category, aliases: s.aliases, code: s.code, summary: s.summary,
+    stratagems: stratagems.map(s => ({ id: s.id, ...named(s), bond: warbondSources[`arsenal/${s.id}`]?.id, category: s.category, aliases: s.aliases, code: s.code, summary: s.summary,
       tags: s.tags, variants: s.variants?.map(({ name }) => ({ name })), image: stratagemIcons[s.id]?.src })),
-    boosters: boosters.map(b => ({ id: b.id, ...named(b), description: b.description, descriptionEn: b.descriptionEn, detail: b.detail, image: b.icon.src })),
+    boosters: boosters.map(b => ({ id: b.id, ...named(b), bond: b.warbondId, description: b.description, descriptionEn: b.descriptionEn, detail: b.detail, image: b.icon.src })),
     shipModuleSections: shipModuleSections.map(s => ({ name: s.name, en: s.en, image: s.icon?.src,
       modules: s.modules.map(({ id, name, en, tier, effect, effectEn }) => ({ id, name, en, tier, effect, effectEn })) })),
+    outposts: outposts.map(({ id, tier, n, side, thumb }) => ({ id, tier, n, side, image: thumb[0] })),
+    sectors: [...sectors].map(([en, name]) => ({ name, en })),
     planetData: Object.fromEntries(planetLists.map(key => [key, planets[key].map(p => ({
       id: p.id, ...named(p), description: p.description, descriptionEn: p.descriptionEn, detail: p.detail,
       image: p.icon?.src ?? hazardImages[p.id]?.src ?? biomeImages[p.id]?.src, planets: p.planets?.map(({ name, en }) => ({ name, en })),
@@ -43,9 +48,9 @@ export function searchDataSource() {
     structures: structures.map(s => ({ id: s.id, ...named(s), faction: s.faction, factionEn: english[s.faction], tip: s.tip, tipEn: english[s.tip], image: pickerStructureImages[s.id]?.src })),
     factionGuides: factionGuides.map(g => ({ id: g.id, side: g.side, name: g.name, en: g.en || english[g.name], intro: g.intro, introEn: english[g.intro] })),
     factionSides: factionSides.map(s => ({ id: s.id, ...named(s), icon: s.icon })),
-    gear: personalWeapons.map(w => ({ id: w.id, name: w.name, en: w.en, code: w.code, aliases: w.aliases, category: w.category, image: weaponImages[w.id]?.src })),
+    gear: personalWeapons.map(w => ({ id: w.id, name: w.name, en: w.en, code: w.code, aliases: w.aliases, bond: warbondSources[`gear/${w.id}`]?.id, category: w.category, image: weaponImages[w.id]?.src })),
     passives: armorPassives.map(p => ({ id: p.id, ...named(p), effects: p.effects.map(e => ({ name: e.name, en: e.en })), image: armorImages[p.icon]?.src })),
-    armor: armors.map(a => ({ id: a.id, ...named(a), code: a.code, passive: a.passive, weight: a.weight, image: armorImages[a.image]?.src })),
+    armor: armors.map(a => ({ id: a.id, ...named(a), code: a.code, bond: a.source.warbondId, passive: a.passive, weight: a.weight, image: armorImages[a.image]?.src })),
     weights: armorWeights.map(w => ({ id: w.id, ...named(w) })),
     tiers: warbondTiers.map(t => ({ id: t.id, ...named(t) })),
     warbonds: warbonds.map(b => ({ id: b.id, ...named(b), tier: b.tier, date: b.date })),

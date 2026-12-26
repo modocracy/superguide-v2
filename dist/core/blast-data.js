@@ -2,7 +2,7 @@
 // about 250 KB before compression), kept out of the engine's static imports so the first screen does not wait for it
 // (user request 2026-11-30, after PR #19's lazy loading). The screens that solve matchups load it in parallel with
 // their own module (ui/main.js, gear.js, method); every other screen fetches it in the background once the browser is
-// idle. Until it arrives the engine counts one piece per blast and no blast routes. Node (the checks) loads it up
+// idle unless the connection is slow or saving data. Until it arrives the engine counts one piece per blast and no blast routes. Node (the checks) loads it up
 // front, so every script sees the same results.
 export const blastData = { pieces: {}, kills: {}, ready: false };
 let task = null;

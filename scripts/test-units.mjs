@@ -198,8 +198,14 @@ ok(names('반톤')[0] === '이글 500kg 폭탄', 'alias search');
 ok(search(personalWeapons, '석궁', item => ({ names: personalNames(item), text: [] }))[0]?.id === 'exploding-crossbow', 'weapon alias: 석궁 finds the Exploding Crossbow');
 ok(names('500').length === 1, 'digits do not match in any order');
 ok(names('AC-8')[0] === '오토캐넌', 'code search');
+const reversed = [...stratagems].reverse();
+ok(search(reversed, 'B1', stratagemFields)[0].id === 'supply-pack', 'exact B-1 beats B-100 regardless of order');
+ok(search(reversed, 'Machine Gun', stratagemFields)[0].id === 'machine-gun', 'title without code beats Heavy Machine Gun');
 ok(initials('궤도 정밀') === 'ㄱㄷㅈㅁ', 'initials');
 ok(normalize('ＡＢ ㄱ') === 'abㄱ', 'NFKC folding keeps typed consonants');
+ok(normalize('AR‑23 “LiBerator”') === 'ar23liberator', 'pasted names can have book quotes and non-breaking hyphens');
+ok(search(['타격', '타타격'], '격타타', name => ({ names: [name] })).join() === '타타격', 'reordered syllables must occur as many times as typed');
+ok(search(['리버레이터 카빈', '리버레이터'], '리버레이터', name => ({ names: [name] }))[0] === '리버레이터', 'exact match beats a prefix');
 ok(names('').length === stratagems.length, 'empty query keeps everything');
 // A collab game named outright (word or full initials) lists that collab's items first, keeping the rest.
 const collabItems = [{ name: '위험물 전문가' }, { name: '충격 방지 패드, 위험물' }, { name: '머시너리 갑옷', keywords: ['워해머', 'Warhammer'] }];

@@ -87,8 +87,8 @@ for (const order of orders) {
 const firstScreens = {
   arsenal: ['이온 폭풍', '철갑고폭예광탄(APHET)', '대전차 고폭탄(HEAT)', '물량 처리', '연막'],
   gear: ['기본 사격', '충전 사격'],
-  enemy: ['기본 사격', '스토커'],
-  demolition: ['기본 사격'],
+  enemy: ['기본 사격', '스토커', '스트라타젬 교란기'],
+  demolition: ['기본 사격', '스트라타젬 교란기'],
   planets: ['이온 폭풍'],
 };
 for (const [view, texts] of Object.entries(firstScreens)) {

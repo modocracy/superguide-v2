@@ -7,7 +7,7 @@ import { passiveGameIcons } from '../../data/game-ui-icons.js';
 import { warbonds } from '../../data/warbond-list.js';
 import { num } from '../../core/explain.js';
 import { helldiverStats } from '../../data/game-catalog.js';
-import { search, personalNames, collabKeywords } from '../../core/search.js';
+import { search, personalNames, withWarbond } from '../../core/search.js';
 import { html, render, $, $$, badge, external, icon } from '../dom.js';
 import { L, lang } from '../../core/i18n.js';
 
@@ -117,7 +117,10 @@ export function armorDetail(armor, { header = null, titleId = 'sheet-title', inG
 
 const passiveById = new Map(armorPassives.map(passive => [passive.id, passive]));
 // The passive counts as a name, so its initials find it too ('ㄷㄱ' for 둔기 충격 완화), as they do the set's own name.
-const searchFields = armor => ({ names: [...personalNames(armor), passiveById.get(armor.passive)?.name, passiveById.get(armor.passive)?.en].filter(Boolean), text: [warbondById.get(armor.source.warbondId)?.name].filter(Boolean), keywords: collabKeywords(armor.source.warbondId) });
+const searchFields = armor => {
+  const passive = passiveById.get(armor.passive);
+  return withWarbond({ names: [...personalNames(armor), passive?.name, passive?.en] }, warbondById.get(armor.source.warbondId));
+};
 
 /** Renders the armor tab into panel. state.weight and state.passive (comma list) filter ('' = all); state.focus marks one set.
  *  state.q searches every set (as the gear browser searches every group), still grouped by passive. */
@@ -186,7 +189,7 @@ export function renderArmor(panel, { state, onChange, onOpen = null }) {
   // The search box is drawn once and kept, so typing does not lose focus when the list below redraws.
   if (!$('#armor-q', panel)) {
     render(panel, html`<div class="arsenal-tools armor-tools">
-        <div class="row"><label class="field">${icon('search', 18)}<span class="sr-only">${L('방어구 검색', 'Search armor')}</span><input class="input" id="armor-q" type="search" placeholder="${L('이름·코드·패시브 검색 — 초성도 됩니다 (예: ㅈㅅ, B-01)', 'Search by name, code or passive (e.g. Tactical, B-01)')}" autocomplete="off"></label></div>
+        <div class="row"><label class="field">${icon('search', 18)}<span class="sr-only">${L('방어구 검색', 'Search armor')}</span><input class="input" id="armor-q" type="search" placeholder="${L('이름·코드·패시브·채권 검색 (초성 가능)', 'Search by name, code, passive or warbond')}" autocomplete="off"></label></div>
         <div id="armor-filters" class="arsenal-tools" style="margin:0"></div>
       </div>
       ${helldiverBase()}

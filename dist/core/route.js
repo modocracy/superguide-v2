@@ -1,13 +1,17 @@
 // Every screen state lives in the URL hash, so any view can be linked or shared:
-//   #/warbonds[/<warbond>]?t=<tier>&item=<gear|arsenal|armor>/<id>&m=<mode>   (the main page: an empty or unknown hash opens it)
+//   #/warbonds[/<warbond>]?t=<tier>&q=<name>&sort=<order>&item=<gear|arsenal|armor>/<id>&m=<mode>
 //   #/arsenal[/<stratagem>]?c=<category>&ap=<band>&p=<offensive|defensive|supply|mission>&q=<text>
 //   #/gear[/<weapon>]?cat=<group>&type=<type>&q=<text> | #/gear?tab=loadout&p=&s=&g=&st=&f= | #/gear?tab=armor&w=<weight>&a=<armor>
-//   #/enemy[/<enemy>]?w=<weapon>&m=<mode>&shield=1
-//   #/demolition?s=<structure> | #/demolition?w=<stratagem>&m=<mode>
+//   #/arsenal?tab=modules&q=<text>&plan=<section>:<current>-<target>,... or &u=<upgrade>
+//   #/gear?tab=boosters&q=<text> or &b=<booster>
+//   #/gear or #/arsenal with ?compare=<id>,<id>[,...]&diff=1 for a shared comparison
+//   #/enemy[/<enemy>]?q=<name>&f=<faction>&w=<weapon>&m=<mode>&r=<distance>&shield=0
+//   #/demolition?s=<structure>&q=<text> | #/demolition?w=<stratagem>&m=<mode> | #/demolition?g=<gear>
 //   #/outposts[/<outpost>]?t=<tier>&v=<view>
 //   #/factions[/<guide>]
-//   #/superstore   (the Store tab's second page, beside the warbonds)
-//   #/planets?tab=<conditions|modifiers|biomes|status>&b=<biome>
+//   #/superstore?q=<name>&kind=<type> or ?f=<page>-<cell>
+//   #/planets?tab=<dss|conditions|hazards|modifiers|biomes|status>&b=<card>&planet=<name>
+//   #/planets?tab=time&q=<text>&sector=<name>&reverse=1&sort=desc
 export const VIEWS = ['warbonds', 'arsenal', 'gear', 'enemy', 'demolition', 'outposts', 'factions', 'planets', 'superstore'];
 // Views shown under another view's navigation tab (the Store tab holds warbonds and the Superstore, the Demolition tab
 // the structures and the outposts).

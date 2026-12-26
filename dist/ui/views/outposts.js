@@ -3,6 +3,7 @@
 // A card opens the outpost in the side sheet: the plan from above and the quarter views as tabs, and its objectives, each
 // linking to how to destroy it on the Demolition page.
 import { outposts, outpostTiers } from '../../data/outposts.js';
+import { outpostNames, outpostTierNames } from '../../core/outpost-names.js';
 import { structures } from '../../data/demolition-data.js';
 import { pickerStructureImages, pickerEnemyImages } from '../../data/selector-images.js';
 import { enemyListThumbs } from '../../data/enemy-list-thumbs.js';
@@ -16,12 +17,11 @@ const byId = new Map(outposts.map(item => [item.id, item]));
 const SIDES = [['terminid', L('테르미니드', 'Terminids')], ['automaton', L('오토마톤', 'Automatons')], ['illuminate', L('일루미닛', 'Illuminate')]];
 // The game's names of the tiers (game strings: Stronghold, Fortress); the Terminid top tier is '최상급 둥지' in Korean, not
 // the game's '거점' (user decision 2026-12-10). Only these two tiers are shown, to save space (user decision 2026-12-10).
-const TIER_NAMES = { 'bug-stronghold': L('최상급 둥지', 'Stronghold'), 'bot-fortress': L('요새', 'Fortress') };
 const VARIANT_NAMES = { 'hive-world': L('하이브 월드', 'Hive World'), predator: L('프레데터 변종', 'Predator Strain') };
 const VIEW_NAMES = { plan: L('위에서', 'From above'), se: L('남동쪽', 'South-east'), n: L('북쪽', 'North'), e: L('동쪽', 'East'), s: L('남쪽', 'South'), w: L('서쪽', 'West'), nw: L('북서쪽', 'North-west') };
 const tierById = new Map(outpostTiers.map(item => [item.id, item]));
 const outpostHref = id => `#/outposts/${id}`;
-const titleOf = item => `${TIER_NAMES[item.tier]} ${item.n}`;
+const titleOf = item => L(...outpostNames(item));
 const sideName = side => SIDES.find(([id]) => id === side)[1];
 
 // The maps carry no legend: each row of the list under the map shows its marker (user request 2026-12-10: every legend
@@ -90,7 +90,7 @@ function card(item) {
 function list() {
   return outpostTiers.map(tier => {
     const items = outposts.filter(item => item.tier === tier.id);
-    return html`<section><h2 class="picker-group op-head" data-side="${tier.side}">${tierIcon(tier.id, 26)}${sideName(tier.side)} · ${TIER_NAMES[tier.id]} <span class="faint">${items.length}</span></h2>
+    return html`<section><h2 class="picker-group op-head" data-side="${tier.side}">${tierIcon(tier.id, 26)}${sideName(tier.side)} · ${L(...outpostTierNames[tier.id])} <span class="faint">${items.length}</span></h2>
       <div class="op-grid">${items.map(card)}</div></section>`;
   });
 }

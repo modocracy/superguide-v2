@@ -9,12 +9,11 @@ import { stratagems, stratagemById, categories, categoryOf } from '../../core/ca
 import { solveDemolition, structureOverview, forceRange, hitCountOf } from '../../core/demolition.js';
 import { gearProfiles, HIT_KINDS } from '../../core/gear-demolition.js';
 import { stratagemStats } from '../../data/stratagem-stats.js';
-import { search, stratagemFields, collabKeywords } from '../../core/search.js';
+import { search, stratagemFields, withWarbond, personalNames } from '../../core/search.js';
 import { warbondSources } from '../../data/warbond-sources.js';
 import { personalWeapons } from '../../data/personal-weapons.js';
 import { weaponImages } from '../../data/weapon-images.js';
 import { GROUPS, groupOf, typeName, displayName } from '../gear-shared.js';
-import { personalNames } from '../../core/search.js';
 import { num, unitText } from '../../core/explain.js';
 import { L, T, lang } from '../../core/i18n.js';
 import { html, raw, render, $, $$, icon, badge, external, escape } from '../dom.js';
@@ -25,7 +24,7 @@ const MAX_FORCE = 60;
 const structureById = new Map(structures.map(item => [item.id, item]));
 const armed = stratagems.filter(item => demolitionProfiles[item.id]);
 // Collaboration warbonds' game names (e.g. Warhammer) also find their stratagems.
-const armedFields = item => ({ ...stratagemFields(item), keywords: collabKeywords(warbondSources[`arsenal/${item.id}`]?.id) });
+const armedFields = item => stratagemFields(item, warbondSources[`arsenal/${item.id}`]);
 const confirmedCount = Object.values(demolitionProfiles).filter(profile => profile.modes.some(mode => !mode.forceUnknown)).length;
 
 // A structure's wiki links (user requests 2026-12-07): its own page once, as '위키 항목' (its wikiPage, else its source,
@@ -53,15 +52,13 @@ function sourceLinks(structure) {
 const gearById = new Map(personalWeapons.map(w => [w.id, w]));
 // The gear with a known demolition force, counted with the stratagems in the page head (user request 2026-12-03).
 const gearConfirmedCount = Object.values(gearProfiles).filter(profile => profile.modes.some(mode => !mode.forceUnknown)).length;
-const gearFields = w => ({ names: personalNames(w), text: [typeName(w.type), groupOf(w.category).name], keywords: collabKeywords(warbondSources[`gear/${w.id}`]?.id) });
+const gearFields = w => withWarbond({ names: personalNames(w), text: [typeName(w.type), groupOf(w.category).name] }, warbondSources[`gear/${w.id}`]);
 const gearIcon = (w, size = 40) => weaponImages[w.id]?.src ? html`<img src="${weaponImages[w.id].src}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" style="width:${size}px;height:${size}px;object-fit:contain">` : '';
 
-// arrived: the first update after the view mounts; a link that names a structure, stratagem or gear (from the Outposts
-// page's objectives, the search) then scrolls to its result (user request 2026-12-10).
-let root, ctx, renderedBy = null, arrived = false;
+let root, ctx, renderedBy = null;
 // tacticsOpen: the Tactics fold starts open and keeps the player's choice across structures.
 // restOpen: the fold of stratagems off a structure's list, kept the same way.
-const state = { hitPct: {}, by: 'structure', structure: null, weapon: null, gear: null, mode: null, shieldCleared: false, jammerDisabled: false, q: '', gearQ: '', tacticsOpen: true, restOpen: false };
+const state = { hitPct: {}, by: 'structure', structure: null, weapon: null, gear: null, mode: null, shieldCleared: false, jammerDisabled: false, queries: { structure: '', weapon: '', gear: '' }, tacticsOpen: true, restOpen: false };
 
 // --- Text -----------------------------------------------------------------------------
 const OUTCOME = {
@@ -242,7 +239,7 @@ function openPictures(structure, poi = null) {
         ${models.length > 1 ? html`<div class="segmented" role="group" aria-label="${L('모델', 'Model')}">${models.map((model, i) => html`<button type="button" data-render-model="${i}" aria-pressed="${i === 0}">${modelName(i)}</button>`)}</div>` : ''}
         ${views.length > 1 ? html`<div class="segmented" role="group" aria-label="${L('구도', 'View')}"${own(0).length > 1 ? '' : raw(' hidden')}>${views.map(view => html`<button type="button" data-render-view="${view}" aria-pressed="${view === first}"${own(0).includes(view) ? '' : raw(' hidden')}>${VIEW_NAMES[view]}</button>`)}</div>` : ''}
         ${models.map(([, shots], i) => shots.map(([view, src, width, height]) => html`<figure data-model="${i}" data-view="${view}"${i === 0 && view === first ? '' : raw(' hidden')}><img src="${src}" alt="${structure.name} · ${VIEW_NAMES[view]}" width="${width}" height="${height}" decoding="async"></figure>`))}
-      </div></div>`, { wide: true, label: L(`${structure.name} 2D 사진`, `${structure.name} 2D photos`) });
+      </div></div>`, { wide: true, transient: true, label: L(`${structure.name} 2D 사진`, `${structure.name} 2D photos`) });
 }
 // The pictures' tabs sit in the side sheet, outside the page: listen there once.
 let sheetTabsBound = false;
@@ -342,13 +339,6 @@ function weaponTiles(list) {
     return items.length ? html`<div><div class="picker-group" style="padding:0 0 6px">${name}</div><div class="tile-grid">${items.map(item => html`<button class="tile" type="button" data-weapon="${item.id}" aria-current="${item.id === state.weapon}">${weaponIcon(item.id, 40)}<span><b>${item.name}</b><small class="faint">${categoryOf(item.category).name}</small></span></button>`)}</div></div>` : '';
   });
 }
-function weaponPicker() {
-  const list = search(armed, state.q, armedFields);
-  return html`<div style="display:grid;gap:10px">
-    <label class="field">${icon('search', 16)}<span class="sr-only">${L('스트라타젬 검색', 'Search stratagems')}</span><input class="input" id="demo-q" type="search" placeholder="${L('스트라타젬 검색 (예: 500, 지옥폭탄)', 'Search stratagems (e.g. 500, Hellbomb)')}" value="${state.q}" autocomplete="off"></label>
-    <div id="demo-weapons" style="display:grid;gap:12px">${weaponTiles(list)}</div>
-  </div>`;
-}
 
 // What the result header shows for a stratagem or a piece of gear.
 const stratagemHead = weapon => ({ name: weapon.name, icon: weaponIcon(weapon.id, 44), href: `#/arsenal/${weapon.id}`, link: L('도감에서 보기', 'Open in Stratagems'), source: weapon.source });
@@ -425,11 +415,39 @@ function gearTiles(list) {
   });
 }
 
-function gearPicker() {
-  return html`<div style="display:grid;gap:10px">
-    <label class="field">${icon('search', 16)}<span class="sr-only">${L('장비 검색', 'Search gear')}</span><input class="input" id="demo-gear-q" type="search" placeholder="${L('장비 검색 (예: 테르밋, 이럽터)', 'Search gear (e.g. Thermite, Eruptor)')}" value="${state.gearQ}" autocomplete="off"></label>
-    <div id="demo-gear" style="display:grid;gap:12px">${gearTiles(search(personalWeapons, state.gearQ, gearFields))}</div>
-  </div>`;
+function structureTiles(list) {
+  return [...new Set(list.map(item => item.faction))].map(faction => html`<div>
+    <div class="picker-group" data-faction="${faction}" style="padding:0 0 6px">${faction}</div>
+    <div class="tile-grid structure-tiles">${list.filter(item => item.faction === faction).map(item =>
+      html`<button class="tile" type="button" data-structure="${item.id}" aria-current="${item.id === state.structure}">${structureImage(item)}<span><b>${item.name}</b><small class="faint">${item.routes.every(route => route.healthOnly) ? L('체력', 'Health') : html`${L('철거력', 'Force')} ${item.routes.map((route, i) => html`${i ? ' / ' : ''}${route.explosiveOnly ? blastIcon(L('폭발로만', 'Explosions only')) : ''}${thresholdText(route)}`)}${item.health ? L(' · 체력', ' · health') : ''}`}</small></span>${missionHellbombSites.has(item.id) ? hellbombMark() : ''}</button>`)}</div>
+  </div>`);
+}
+
+const structureFields = item => ({
+  names: [item.name, T(item.name), item.id.replaceAll('-', ' '),
+    ...(structureObjectives[item.id] ?? []).flatMap(mission => [mission.name, mission.en])],
+  text: [item.faction, T(item.faction)],
+});
+const pickers = {
+  structure: { items: structures, fields: structureFields, tiles: structureTiles, list: 'demo-structures', input: 'demo-structure-q',
+    hint: L('시설명, 임무 또는 진영 검색', 'Search structures, missions or factions') },
+  gear: { items: personalWeapons, fields: gearFields, tiles: gearTiles, list: 'demo-gear', input: 'demo-gear-q',
+    hint: L('장비 검색 (예: 테르밋, 이럽터)', 'Search gear (e.g. Thermite, Eruptor)') },
+  weapon: { items: armed, fields: armedFields, tiles: weaponTiles, list: 'demo-weapons', input: 'demo-q',
+    hint: L('스트라타젬 검색 (예: 500, 지옥폭탄)', 'Search stratagems (e.g. 500, Hellbomb)') },
+};
+
+function filterPicker() {
+  const { items, fields, tiles, list } = pickers[state.by];
+  const query = state.queries[state.by];
+  const matches = search(items, query, fields);
+  const selected = state[state.by];
+  const count = matches.length;
+  $('#demo-count', root).textContent = query ? L(`${items.length}개 중 ${count}개`, `${count} of ${items.length}`) : '';
+  render($('#' + list, root), count ? tiles(matches)
+    : html`<p class="empty">${L('검색 결과가 없습니다. 검색어를 바꿔 보세요.', 'No results. Try another search.')}</p>`);
+  // Do not show the previous verdict below an unrelated search (or an empty list).
+  $('#demo-result', root).hidden = !count || Boolean(selected && !matches.some(item => item.id === selected));
 }
 
 // --- Render -----------------------------------------------------------------------------------
@@ -460,46 +478,53 @@ function renderResult() {
   if (renderedBy !== state.by) { renderView(); return; }
   syncSelection();
   const result = $('#demo-result', root);
-  if (result) render(result, resultContent());
+  if (result) {
+    result.hidden = Boolean(state.queries[state.by] && !$('.tile[aria-current="true"]', root));
+    render(result, resultContent());
+  }
 }
 
 function renderView() {
   for (const button of $$('[data-by]', root)) button.setAttribute('aria-pressed', String(button.dataset.by === state.by));
-  if (renderedBy === state.by) { renderResult(); return; }
-  renderedBy = state.by;
-  const body = $('#demo-body', root);
-  if (state.by === 'structure') {
-    const factions = [...new Set(structures.map(item => item.faction))];
-    render(body, html`<div style="display:grid;gap:14px">
-      ${factions.map(faction => html`<div><div class="picker-group" data-faction="${faction}" style="padding:0 0 6px">${faction}</div><div class="tile-grid structure-tiles">${structures.filter(item => item.faction === faction).map(item => html`<button class="tile" type="button" data-structure="${item.id}" aria-current="${item.id === state.structure}">${structureImage(item)}<span><b>${item.name}</b><small class="faint">${item.routes.every(route => route.healthOnly) ? L('체력', 'Health') : html`${L('철거력', 'Force')} ${item.routes.map((route, i) => html`${i ? ' / ' : ''}${route.explosiveOnly ? blastIcon(L('폭발로만', 'Explosions only')) : ''}${thresholdText(route)}`)}${item.health ? L(' · 체력', ' · health') : ''}`}</small></span>${missionHellbombSites.has(item.id) ? hellbombMark() : ''}</button>`)}</div></div>`)}
-      <div id="demo-result" style="display:grid;gap:14px;margin-top:10px">${resultContent()}</div>
-    </div>`);
-  } else if (state.by === 'gear') {
-    render(body, html`<div style="display:grid;gap:14px">${gearPicker()}<div id="demo-result" style="display:grid;gap:14px;margin-top:10px">${resultContent()}</div></div>`);
-    const input = $('#demo-gear-q', root);
-    input.addEventListener('input', () => { state.gearQ = input.value; render($('#demo-gear', root), gearTiles(search(personalWeapons, state.gearQ, gearFields))); });
-  } else {
-    render(body, html`<div style="display:grid;gap:14px">${weaponPicker()}<div id="demo-result" style="display:grid;gap:14px;margin-top:10px">${resultContent()}</div></div>`);
-    const input = $('#demo-q', root);
-    input.addEventListener('input', () => {
-      state.q = input.value;
-      render($('#demo-weapons', root), weaponTiles(search(armed, state.q, armedFields)));
-    });
+  const picker = pickers[state.by];
+  const query = state.queries[state.by];
+  if (renderedBy === state.by) {
+    const input = $('#' + picker.input, root);
+    if (input.value !== query) { input.value = query; filterPicker(); }
+    renderResult();
+    return;
   }
+  renderedBy = state.by;
+  render($('#demo-body', root), html`<div class="demo-lookup">
+    <div class="demo-search">
+      <label class="field">${icon('search', 16)}<span class="sr-only">${picker.hint}</span>
+        <input class="input" id="${picker.input}" type="search" placeholder="${picker.hint}" value="${query}" autocomplete="off"></label>
+      <span id="demo-count" class="faint" role="status"></span>
+    </div>
+    <div id="${picker.list}" class="demo-choices"></div>
+    <div id="demo-result">${resultContent()}</div>
+  </div>`);
+  filterPicker();
+  $('#' + picker.input, root).addEventListener('input', event => {
+    state.queries[state.by] = event.target.value;
+    filterPicker();
+    syncUrl();
+  });
 }
 
-function syncUrl(push = false) {
+function syncUrl() {
   const query = state.by === 'structure' ? { s: state.structure, by: state.structure ? null : 'structure' }
     : state.by === 'gear' ? { g: state.gear, m: state.gear ? state.mode : null, by: state.gear ? null : 'gear' }
     : { w: state.weapon, m: state.weapon ? state.mode : null, by: state.weapon ? null : 'weapon' };
+  query.q = state.queries[state.by];
   if (state.shieldCleared) query.shield = '1';
   if (state.jammerDisabled) query.jammer = '0';
-  (push ? ctx.go : ctx.replace)({ view: 'demolition', query });
+  ctx.replace({ view: 'demolition', query });
 }
 const scrollToResult = () => requestAnimationFrame(() => $('#demo-result', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 
 export function mount(container, context) {
-  root = container; ctx = context; renderedBy = null; arrived = true;
+  root = container; ctx = context; renderedBy = null;
   bindSheetTabs();
   bindTips();
   render(root, html`<div class="page-head"><div><div class="eyebrow">Demolition</div><h1 class="sr-only">${L('철거', 'Demolition')}</h1>${demolitionTabs('demolition')}<p>${L('직격이나 폭발 한 번의 철거력이 시설의 기준치 이상이면 파괴할 수 있습니다. 일부 시설은 체력을 깎아서도 부술 수 있습니다.', 'A single hit or explosion must meet or exceed the required demolition force. Some structures can also be destroyed by depleting their health.')}
@@ -536,17 +561,18 @@ export function update(route) {
   const gear = gearById.has(q.g) ? q.g : null;
   const structure = structureById.has(q.s) ? q.s : null;
   const picked = weapon ? demolitionProfiles[weapon] : gear ? gearProfiles[gear] : null;
-  Object.assign(state, {
-    by: weapon ? 'weapon' : gear ? 'gear' : structure ? 'structure' : ['weapon', 'gear'].includes(q.by) ? q.by : 'structure',
-    structure: structure || state.structure,
-    weapon: weapon || state.weapon,
-    gear: gear || state.gear,
-    mode: picked?.modes.some(mode => mode.id === q.m) ? q.m : (weapon && weapon === state.weapon) || (gear && gear === state.gear) ? state.mode : null,
-    shieldCleared: q.shield === '1', jammerDisabled: q.jammer === '0',
-  });
+  const by = weapon ? 'weapon' : gear ? 'gear' : structure ? 'structure' : ['weapon', 'gear'].includes(q.by) ? q.by : 'structure';
+  const target = weapon || gear || structure;
+  state.by = by;
+  state[by] = target;
+  state.queries[by] = q.q || '';
+  state.mode = picked?.modes.some(mode => mode.id === q.m) ? q.m : null;
+  state.shieldCleared = q.shield === '1';
+  state.jammerDisabled = q.jammer === '0';
   // A stratagem link from the catalogue without demolition data explains itself.
   if (q.w && !weapon && stratagemById.has(q.w)) ctx.toast(L(`${stratagemById.get(q.w).name}의 철거 자료는 아직 없습니다.`, `No demolition data for ${T(stratagemById.get(q.w).name)} yet.`));
   renderView();
-  if (arrived && (structure || weapon || gear)) requestAnimationFrame(() => $('#demo-result', root)?.scrollIntoView({ block: 'start' }));
-  arrived = false;
+  // Also handle a second result chosen in the palette while already on this screen.
+  const result = $('#demo-result', root);
+  if (target && !result.hidden) requestAnimationFrame(() => result.scrollIntoView({ block: 'start' }));
 }

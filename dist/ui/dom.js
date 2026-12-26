@@ -44,6 +44,22 @@ export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export function render(root, content) { root.innerHTML = piece(content); }
 
+// All shareable screens keep their selection in the current URL.
+export async function copyPageLink(toast, message) {
+  try {
+    await navigator.clipboard.writeText(location.href);
+  } catch {
+    toast(L('주소창의 링크를 복사해 공유하세요.', 'Copy the link from the address bar to share it.'));
+    return;
+  }
+  toast(message);
+}
+
+// A failed dynamic import can stay failed in the browser's module map until the page reloads.
+// Reloading keeps the current hash, including filters and the selected detail.
+export const reloadPrompt = message => html`<div class="empty" role="alert"><p>${message}</p>
+  <button type="button" class="button primary" data-action="reload">${L('새로 고침', 'Reload')}</button></div>`;
+
 // context: what the link belongs to, so same-named links on a list of cards tell themselves apart; the name always says
 // it opens a new tab (user request 2026-11-27).
 export const external = (url, label, context = '') => html`<a class="ext" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${label}${context ? ` · ${context}` : ''} ${L('(새 탭)', '(new tab)')}">${label}<span aria-hidden="true"> ↗</span></a>`;

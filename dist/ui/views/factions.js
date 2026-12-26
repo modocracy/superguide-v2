@@ -19,7 +19,7 @@ const guideLabel = (guide, large = false) => guide.parts
 import { stratagemById } from '../../core/catalog.js';
 import { recommend, findEnemy } from '../../core/factions.js';
 import { num, unitOf, outcomeOf, countText, aimText, routeNotes, josa, stageCount, countsByStage } from '../../core/explain.js';
-import { html, raw, render, $, $$, badge, external } from '../dom.js';
+import { html, raw, render, $, badge, external } from '../dom.js';
 import { L, T, lang } from '../../core/i18n.js';
 
 let root, ctx;
@@ -155,6 +155,13 @@ export function mount(container, context) {
 
 export function update(route) {
   state.guide = factionGuides.some(item => item.id === route.id) ? route.id : state.guide;
+  // Record the first guide too. Returning to a bare #/factions otherwise keeps the
+  // guide we just left, even though Back moved to the previous history entry.
+  if (route.id !== state.guide) ctx.replace({ view: 'factions', id: state.guide });
+  const active = document.activeElement;
+  const focus = root.contains(active) && active.matches(':focus-visible')
+    ? active.hasAttribute('data-guide') ? 'guide' : active.hasAttribute('data-side') ? 'side' : null
+    : null;
   renderView();
-  $$('[aria-pressed="true"]', root)[0]?.blur();
+  if (focus) $(`button[data-${focus}][aria-pressed="true"]`, root)?.focus({ preventScroll: true });
 }

@@ -29,7 +29,7 @@ export const normalize = value => {
   }
   const out = raw.replace(/[ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ]/g, char => SPLIT_FINALS[char]).normalize('NFKC').toLowerCase()
     .replace(/[ᄀ-ᄒ]/g, char => INITIALS[char.charCodeAt(0) - 0x1100])
-    .replace(/[\s\-·"'()/]/g, '');
+    .replace(/[\s\-‐‑‒–—−·"'‘’“”()/]/g, '');
   return raw.length <= 400 ? cacheSet(normCache, raw, out) : out;
 };
 export const initials = value => {
@@ -48,18 +48,31 @@ export const initials = value => {
 };
 
 // A query that names a collab keyword outright beats every other match, so those items list first.
-const KEYWORD = 7;
+const KEYWORD = 8;
 
 /** Returns a scorer: 0 = no match, higher = better. keywords: collab game names (COLLAB_KEYWORDS). */
 export function scorer(query) {
   const q = normalize(query);
   if (!q) return () => 1;
-  const chars = [...new Set(q)];
+  const chars = [...q];
   const jamo = JAMO.test(q);
   const multiHangul = /^[가-힣]{2,}$/.test(q);
   // Any-order matching is for scrambled Korean syllables; on digits and
   // Latin letters it only adds noise ("500" would match "M-105").
   const anyOrder = chars.length > 1 && /[가-힣]/.test(q);
+  // Each occurrence must use a different letter, even in a reordered name.
+  const repeated = new Set(chars).size !== chars.length;
+  const containsAll = name => {
+    if (name.length < q.length) return false;
+    if (!repeated) return chars.every(char => name.includes(char));
+    const offsets = new Map();
+    for (const char of chars) {
+      const at = name.indexOf(char, offsets.get(char) ?? 0);
+      if (at < 0) return false;
+      offsets.set(char, at + char.length);
+    }
+    return true;
+  };
   // The whole keyword, its full initials ('ㅇㅎㅁ' for 워해머) or a start of two or more Korean syllables ('워해').
   // One consonant names no keyword: 'ㄷ' alone is not 듄.
   const namesKeyword = word => {
@@ -73,7 +86,9 @@ export function scorer(query) {
       const name = names[i];
       if (!name) continue;
       const n = normalize(name);
-      if (n.startsWith(q)) return 6;
+      if (n === q) return 7;
+      if (best >= 6) continue;
+      if (n.startsWith(q)) { best = 6; continue; }
       if (n.includes(q)) { if (best < 5) best = 5; }
       // Initials from the start of a name ('ㄷㄱ' for 둔기 충격 완화) rank above initials found mid-name.
       else if (jamo) {
@@ -82,7 +97,7 @@ export function scorer(query) {
           const rank = ini.startsWith(q) ? 4.5 : 4;
           if (best < rank) best = rank;
         }
-      } else if (anyOrder && best < 3 && chars.every(char => n.includes(char))) best = 3;
+      } else if (anyOrder && best < 3 && containsAll(n)) best = 3;
     }
     if (best) return best;
     // Part of a keyword ('해머', '40k') still finds the collab items, as a phrase would.
@@ -95,12 +110,17 @@ export function scorer(query) {
 
 /** Filters and ranks; ties keep their original order. A query naming a collab game puts that collab's items
  *  first ('ㅇㅎㅁ': the Warhammer gear, then names with 위험물 in them). */
+export function rankedMatches(items, score, fields) {
+  const hits = [];
+  for (const item of items) {
+    const rank = score(fields(item));
+    if (rank) hits.push({ item, rank });
+  }
+  return hits.sort((a, b) => b.rank - a.rank);
+}
+
 export function search(items, query, fields) {
-  const score = scorer(query);
-  return items.map((item, index) => ({ item, index, score: score(fields(item)) }))
-    .filter(entry => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .map(entry => entry.item);
+  return rankedMatches(items, scorer(query), fields).map(entry => entry.item);
 }
 
 // Legendary warbonds made with another game: that game's name also finds the warbond (in the search
@@ -116,4 +136,17 @@ export const collabKeywords = warbondId => COLLAB_KEYWORDS[warbondId] ?? [];
 /** Searchable names of a primary, secondary or throwable: Korean, English with and without its code, the code, and aliases. */
 export const personalNames = item => [item.name, item.en, item.en?.replace(/^\S+\s/, ''), item.code, ...(item.aliases || [])].filter(Boolean);
 
-export const stratagemFields = item => ({ names: [item.name, item.en, ...(item.aliases || [])], text: [item.code, item.summary, ...(item.tags || []), ...(item.variants || []).map(variant => variant.name)] });
+// Search the source in both languages without letting it outrank the item's own name.
+export function withWarbond(fields, bond) {
+  if (!bond) return fields;
+  return { ...fields, keywords: collabKeywords(bond.id), text: [...(fields.text ?? []), bond.name, bond.en] };
+}
+
+export function stratagemFields(item, bond) {
+  // When the English title starts with an equipment code, both halves are
+  // names. Plain titles like "Eagle Airstrike" must keep their first word.
+  const names = item.code && item.en?.startsWith(item.code + ' ')
+    ? personalNames(item) : [item.name, item.en, ...(item.aliases || [])];
+  const text = [item.code, item.summary, ...(item.tags || []), ...(item.variants || []).map(variant => variant.name)];
+  return withWarbond({ names, text }, bond);
+}

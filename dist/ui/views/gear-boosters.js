@@ -1,10 +1,12 @@
 // Boosters tab of the gear view.
-//   #/gear?tab=boosters&b=<booster>   (b: scroll to and mark one booster)
+//   #/gear?tab=boosters&q=<name> or &b=<booster>   (b: scroll to and mark one booster)
 // Loaded on demand by gear.js.
 import { boosters } from '../../data/boosters.js';
 import { boosterGameIcons } from '../../data/game-ui-icons.js';
 import { warbonds } from '../../data/warbond-list.js';
-import { html, render, $, external } from '../dom.js';
+import { html, external } from '../dom.js';
+import { renderSearchList } from '../list-search.js';
+import { collabKeywords } from '../../core/search.js';
 import { L, lang } from '../../core/i18n.js';
 
 const warbondById = new Map(warbonds.map(warbond => [warbond.id, warbond]));
@@ -29,10 +31,17 @@ function boosterCard(booster, focus) {
 }
 
 /** Renders the boosters tab into panel. state.focus marks one booster. */
-export function renderBoosters(panel, { state }) {
-  const focus = boosters.some(item => item.id === state.focus) ? state.focus : '';
-  render(panel, html`<div class="arsenal-meta"><span role="status">${L('분대 전원에게 적용', 'Each applies to the whole squad')}</span></div>
-    <ul class="info-list">${boosters.map(booster => boosterCard(booster, focus))}</ul>`);
-  const marked = focus && $(`#booster-${focus}`, panel);
-  if (marked) requestAnimationFrame(() => marked.scrollIntoView({ block: 'center' }));
+export function renderBoosters(panel, { state, onChange }) {
+  renderSearchList(panel, {
+    state, onChange, items: boosters,
+    hint: L('부스터 이름, 효과, 채권명 검색', 'Search boosters, effects or warbonds'),
+    fields(item) {
+      const bond = warbondById.get(item.warbondId);
+      return {
+        names: [item.name, item.en, bond?.name, bond?.en], keywords: collabKeywords(item.warbondId),
+        text: [item.description, item.descriptionEn, item.detail, item.detailEn, ...(item.tips ?? []), ...(item.tipsEn ?? [])],
+      };
+    },
+    list: (rows, focus) => html`<ul class="info-list">${rows.map(item => boosterCard(item, focus))}</ul>`,
+  });
 }

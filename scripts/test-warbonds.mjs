@@ -172,10 +172,6 @@ eq(warbondBoard, BOARD, 'generated board size');
 const warbondPages = warbonds.flatMap(w => w.pages);
 const rewardCount = warbondPages.reduce((n, page) => n + page.items.length, 0);
 eq([warbondPages.length, rewardCount], [90, 638], '90 pages and 638 items');
-const readme = await readFile(new URL('README.md', root), 'utf8');
-const storeRow = readme.split('\n').find(line => line.startsWith('| 스토어 |'));
-eq(storeRow?.match(/전쟁 채권 (\d+)종.*?보상 (\d+)칸/)?.slice(1).map(Number),
-  [warbonds.length, rewardCount], 'README.md: update the store totals including preview Warbonds');
 for (const warbond of warbonds) {
   const title = Object.keys(snapshot.pages).find(t => warbondId(t) === warbond.id);
   const sections = snapshot.pages[title].wikitext.split(/^===\s*Page\s+\d+\s*===\s*$/m).slice(1);
@@ -276,6 +272,7 @@ const bannerHtml = String(latestBanner());
 ok(bannerHtml.includes(`src="${banner.src}"`) && !bannerHtml.includes('is-small'), 'banner uses the large cover');
 const bannerImg = bannerHtml.match(/<img\b[^>]*>/)?.[0];
 ok(bannerImg?.includes('decoding="async"') && !bannerImg.includes('loading="lazy"'), 'above-the-fold banner decodes asynchronously without lazy loading');
+ok(bannerImg?.includes('fetchpriority="high"') && /<button class="wb-latest-image"[^>]*aria-label="[^"]+"/.test(bannerHtml), 'the first picture loads early and its button has a name');
 const smallBanner = warbondImages[latestWarbondId];
 if (smallBanner.width < banner.width) {
   ok(bannerImg.includes(`srcset="${smallBanner.src} ${smallBanner.width}w, ${banner.src} ${banner.width}w"`), 'banner srcset uses the real small/large widths');

@@ -7,6 +7,7 @@ import { personalWeapons } from '../dist/data/personal-weapons.js';
 import { armors } from '../dist/data/armor.js';
 import { warbonds } from '../dist/data/warbonds.js';
 import { warbondItemImages, warbondItemImagesMissing } from '../dist/data/warbond-item-images.js';
+import { matchingStoreItems } from '../dist/ui/views/superstore.js';
 import { parseRoute, TAB_OF } from '../dist/core/route.js';
 import { parseSuperstore, superstoreGameKeys, SUPERSTORE_BOARD } from './superstore-parse.mjs';
 import { layoutProblems } from './warbond-parse.mjs';
@@ -45,5 +46,15 @@ for (const page of superstorePages) {
     if (!item.image || !(warbondItemImages[item.image] || warbondItemImagesMissing.includes(item.image))) notes.push(`${item.name}: image ${item.image} not fetched (run fetch-warbond-item-images.py)`);
   }
 }
+const all = matchingStoreItems('', '');
+ok(all.length === superstorePages.flatMap(p => p.items).length && new Set(all.map(item => item.cell)).size === all.length, 'all store cells are independently searchable');
+ok(all.reduce((sum, item) => sum + item.cost, 0) === superstoreTotal.sum, 'unfiltered search covers the entire price total');
+const pair = matchingStoreItems('SS–500', '');
+ok(pair.length === 2 && pair.every(item => ['helmet', 'armor'].includes(item.kind)), 'a set number finds both the helmet and armor');
+const armor = matchingStoreItems('창백한 검찰관', 'armor');
+ok(armor.length === 1 && armor[0].cell === pair.find(item => item.kind === 'armor').cell && armor[0].cost === superstorePages.flatMap(p => p.items).find(item => item.name === 'SS-500 Pale Prosecutor Armor').cost, 'the Korean result uses only the matching set piece and its price');
+ok(matchingStoreItems('P92', 'weapon').some(item => item.name === 'P-92 Warrant'), 'weapon code lookup without a dash');
+ok(matchingStoreItems('War Horses', '').length === superstorePages.find(page => page.warHorses).items.length, 'the standalone set also works as a theme');
+ok(!matchingStoreItems('SS-500', 'cape').length && !matchingStoreItems('no_such_product', '').length, 'an empty search does not include unrelated tiles');
 ok(parseRoute('#/superstore').view === 'superstore' && TAB_OF.superstore === 'warbonds', 'the Superstore opens under the Store tab');
 console.log(`PASS superstore: ${checks} checks (${superstorePages.length} pages, ${superstorePages.reduce((sum, page) => sum + page.items.length, 0)} items, ${superstoreTotal.sum} SC${notes.length ? `; to look at: ${notes.join('; ')}` : ''}).`);

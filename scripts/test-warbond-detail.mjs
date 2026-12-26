@@ -323,6 +323,15 @@ eq((grid.match(/class="grid wb-grid"/g) || []).length, 1, 'one continuous grid')
 ok(!grid.includes('wb-tier') && !grid.includes('<section') && !grid.includes('<h2'), 'no tier groups or titles');
 const original = new Map(warbonds.map((w, index) => [w.id, index]));
 const byId = new Map(warbonds.map(w => [w.id, w]));
+const filtered = (...args) => [...String(listContent(...args)).matchAll(/data-open="([^"]+)"/g)].map(m => m[1]);
+eq(filtered('', '듄'), ['desert-legionnaires'], 'collaboration name finds the warbond');
+eq(filtered('legendary', 'Dune'), ['desert-legionnaires'], 'search combines with the selected tier');
+eq(filtered('premium', 'Dune'), [], 'a tier filter can exclude the match');
+for (const [sort, field, direction] of [['new', 'date', -1], ['price', 'price', 1], ['medals', 'totalCost', 1], ['items', 'itemCount', -1]]) {
+  const values = filtered('', '', sort).map(id => byId.get(id)[field]);
+  eq(values.length, warbonds.length, sort + ': every warbond stays on the list');
+  ok(values.every((value, index) => !index || value == null || (direction === 1 ? values[index - 1] <= value : values[index - 1] >= value)), sort + ': ordered by ' + field);
+}
 for (let i = 1; i < ids.length; i++) {
   const a = byId.get(ids[i - 1]), b = byId.get(ids[i]);
   ok(a.date <= b.date, 'oldest release first');
@@ -351,7 +360,8 @@ Object.defineProperty(list, 'innerHTML', {
 let pane = node(), bondPane = node(), closeHandler, entries = [], cursor = 0, pending = false;
 const classes = new Set();
 sheet.classList = { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } };
-root.querySelector = selector => selector === '#wb-list' ? list : null;
+const controls = { '#wb-list': list, '#wb-q': node(), '#wb-sort': node(), '#wb-count': node() };
+root.querySelector = selector => controls[selector] || null;
 root.querySelectorAll = () => [];
 const links = ['gear/sightliner', 'arsenal/nova'].map(value => ({ ...node(), dataset: { wbItem: value },
   closest(selector) { return selector === '.wb-workspace' || selector === '[data-wb-item]' ? this : null; },
@@ -434,6 +444,14 @@ try {
   for (let i = 0; i < 100 && !pane.innerHTML.includes('data-variant='); i++) await new Promise(resolve => setImmediate(resolve));
   ok(pane.innerHTML.includes('data-variant="underbarrel" aria-pressed="true"'), 'deep link keeps the weapon mode in the warbond item pane');
   context.closeSheet();
+  visit('#/warbonds?t=legendary&q=Dune&sort=new');
+  const desertCard = { dataset: { open: 'desert-legionnaires' }, closest() { return this; } };
+  root.listeners.click({ target: desertCard }); flush();
+  eq(context.route.id, 'desert-legionnaires', 'a filtered result opens the matching board');
+  context.closeSheet();
+  eq(entries[cursor].hash, '#/warbonds?t=legendary&q=Dune&sort=new', 'closing retains search, tier and order');
+  eq(controls['#wb-q'].value, 'Dune', 'search text restored');
+  eq(controls['#wb-sort'].value, 'new', 'sort control restored');
   // Allow pending lazy detail renders to settle before restoring globals.
   await new Promise(resolve => setImmediate(resolve));
 } finally {
