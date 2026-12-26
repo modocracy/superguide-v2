@@ -1,7 +1,7 @@
 // App shell: hash router, navigation, shared sheet/palette/toast.
 import { parseRoute, formatRoute, TAB_OF } from '../core/route.js';
 import { lang, L } from '../core/i18n.js';
-import { $, $$, icon, render, html, reloadPrompt } from './dom.js';
+import { $, $$, icon, render, html, reloadPrompt, canPrefetch } from './dom.js';
 import { initAnalytics } from './analytics.js';
 import { loadBlastData } from '../core/blast-data.js';
 
@@ -29,7 +29,7 @@ const NEEDS_BLAST = new Set(['enemy', 'factions']);
 const blastFor = view => (NEEDS_BLAST.has(view) ? loadBlastData() : null);
 let blastIdle = false;
 const prefetchBlast = () => {
-  if (blastIdle || navigator.connection?.saveData || ['slow-2g', '2g'].includes(navigator.connection?.effectiveType)) return;
+  if (blastIdle || !canPrefetch()) return;
   blastIdle = true;
   const start = () => loadBlastData().catch(() => { blastIdle = false; });
   if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 8000 }); else setTimeout(start, 2000);
@@ -389,7 +389,7 @@ function chooseResult(route) {
 }
 const loadPalette = () => palette ||= import('./palette.js').then(module => module.createPalette({ go: chooseResult }));
 const warmPalette = event => {
-  if (!event.target.closest?.('[data-action="palette"]')) return;
+  if (palette || !event.target.closest?.('[data-action="palette"]') || !canPrefetch()) return;
   loadPalette().catch(() => { palette = null; });
 };
 for (const type of ['pointerover', 'touchstart', 'focusin']) document.addEventListener(type, warmPalette, { passive: true });

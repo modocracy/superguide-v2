@@ -14,6 +14,7 @@ import { weaponDetail, gearStats } from '../dist/ui/views/gear.js';
 import { stratagemDetail } from '../dist/ui/views/arsenal.js';
 import { personalProfiles } from '../dist/data/personal-profiles.js';
 import { weaponById } from '../dist/ui/gear-shared.js';
+import { stratagemById } from '../dist/core/catalog.js';
 import { modeDetails, throwChoices, playerDetails } from './personal-display.mjs';
 
 let checks = 0;
@@ -36,13 +37,16 @@ for (const bond of warbonds) for (const item of bond.pages.flatMap(p => p.items)
   const value = `${item.ref.view}/${item.ref.id}`;
   const ref = resolveWarbondItem(bond.id, value);
   ok(ref, `${bond.id}/${value}: valid reference`);
+  const actual = (item.ref.view === 'gear' ? weaponById : stratagemById).get(item.ref.id);
+  eq([ref.view, ref.id, ref.name, ref.en], [item.ref.view, item.ref.id, actual.name, actual.en], `${value}: board link and labels match the catalog`);
+  if (ref.view === 'arsenal') eq(ref.modes, actual.variants?.map(mode => mode.id), `${value}: available modes`);
   const content = String(await itemDetailContent(bond.id, value));
   ok(content.includes('id="wb-item-title"') && content.includes('class="detail-grid"'), `${value}: existing detail stats rendered`);
   ok(content.includes(`href="#/${value}"`) && content.includes('전체 페이지로 열기'), `${value}: full-page link`);
   ok(/<button class="button ghost wb-item-back" type="button" data-wb-item-close>[\s\S]*?뒤로<\/button>/.test(content), `${value}: narrow-screen Back button keeps its close action`);
   ok(/<button class="icon-button" type="button" data-wb-item-close aria-label="항목 상세 닫기">/.test(content), `${value}: accessible X button stays separate from responsive Back button`);
   ok(!content.includes('id="sheet-title"') && !content.includes('data-close') && !content.includes('data-compare'), `${value}: no duplicate title or unrelated sheet actions`);
-  ok(content.includes(escape(ref.target.en || ref.target.name)), `${value}: expected weapon/stratagem is shown`);
+  ok(content.includes(escape(actual.en || actual.name)), `${value}: expected weapon/stratagem is shown`);
 }
 // Armor tiles have no ref; they open the matching set from the armor list, and the
 // full-page link goes to the armor tab marked at that set.
@@ -50,7 +54,8 @@ let armorLinks = 0;
 for (const armor of armors.filter(a => a.source.kind === 'warbond')) {
   const value = `armor/${armor.id}`;
   const ref = resolveWarbondItem(armor.source.warbondId, value);
-  ok(ref?.target === armor, `${value}: armor set opens from its warbond`);
+  eq([ref.view, ref.id, ref.name, ref.en, ref.nameStatus, ref.warbondId],
+    ['armor', armor.id, armor.name, armor.en, armor.nameStatus, armor.source.warbondId], `${value}: matching armor set and label`);
   const content = String(await itemDetailContent(armor.source.warbondId, value));
   ok(content.includes('id="wb-item-title"') && content.includes('class="detail-grid"') && content.includes(escape(armor.name)), `${value}: armor detail rendered`);
   ok(content.includes(`href="#/gear?tab=armor&a=${armor.id}"`) && content.includes('전체 페이지로 열기'), `${value}: full page is the armor tab at that set`);
@@ -64,11 +69,12 @@ eq(parseRoute('#/gear?tab=armor&a=tg-8-sharpshooter').query.a, 'tg-8-sharpshoote
 
 for (const [value, renderer] of [['gear/sightliner', weaponDetail], ['arsenal/nova', stratagemDetail]]) {
   const ref = resolveWarbondItem('scope-of-authority', value);
-  const content = String(renderer(ref.target));
+  const target = (ref.view === 'gear' ? weaponById : stratagemById).get(ref.id);
+  const content = String(renderer(target));
   ok(content.includes('id="sheet-title"') && content.includes('data-close'), `${value}: ordinary full-page detail still has its original header`);
   ok(!content.includes('data-item-detail-toggle'), `${value}: embedded details do not expose the catalogue panel control`);
   for (const expanded of [false, true]) {
-    const standalone = String(renderer(ref.target, { expandable: true, expanded }));
+    const standalone = String(renderer(target, { expandable: true, expanded }));
     ok(standalone.includes(`data-item-detail-toggle aria-expanded="${expanded}"`), `${value}: initial button has an explicit ${expanded ? 'expanded' : 'collapsed'} state`);
   }
 }
@@ -104,10 +110,11 @@ ok(/display:\s*none/.test(rule(narrowCss, '.sheet.split .wb-bond-pane')) && !/po
 for (const language of ['ko', 'en']) {
   setLang(language);
   const ref = resolveWarbondItem('scope-of-authority', 'gear/sightliner');
-  for (const content of [String(weaponDetail(ref.target)), String(await itemDetailContent('scope-of-authority', 'gear/sightliner'))]) {
+  const weapon = weaponById.get(ref.id);
+  for (const content of [String(weaponDetail(weapon)), String(await itemDetailContent('scope-of-authority', 'gear/sightliner'))]) {
     const sources = content.match(/<div class="sources">([\s\S]*?)<\/div>/)?.[1];
     // No checked date on the site (user decision 2026-12-03); the wiki link stays (its license credit).
-    ok(sources?.includes(escape(ref.target.source)) && !/\d{4}-\d{2}-\d{2}/.test(sources), `${language}: ordinary and embedded gear sources keep the wiki link, no checked date`);
+    ok(sources?.includes(escape(weapon.source)) && !/\d{4}-\d{2}-\d{2}/.test(sources), `${language}: ordinary and embedded gear sources keep the wiki link, no checked date`);
     ok(!/한국어 이름|나무위키|Korean name|Namuwiki/i.test(sources), `${language}: gear sources omit Korean-name attribution`);
   }
 }
@@ -238,7 +245,6 @@ ok(embeddedWeapon.includes('href="#/gear/arbitrator?m=underbarrel"'), 'full-page
 }
 // The full-screen views show complete sections and every mode without disclosure controls.
 {
-  const { stratagemById } = await import('../dist/core/catalog.js');
   const options = { expandable: true, expanded: true };
   const coyote = String(weaponDetail(weaponById.get('coyote'), options));
   const oneTwo = String(weaponDetail(weaponById.get('one-two'), options));

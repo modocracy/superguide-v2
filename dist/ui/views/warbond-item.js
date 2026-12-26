@@ -1,6 +1,5 @@
-// A warbond tile's gear detail in the warbond sheet's item pane (moved out of warbond-sheet.js 2026-12-08, unchanged):
-// it loads the gear, armor and stratagem views, so the warbond board itself (warbond-sheet.js) stays free of them and the
-// gear view can show a warbond's board without the two importing each other.
+// The board validates that the reward belongs to this warbond. Load only the
+// selected item's full catalog and renderer, keeping them out of the board.
 import { formatRoute } from '../../core/route.js';
 import { html, icon } from '../dom.js';
 import { L, lang } from '../../core/i18n.js';
@@ -19,14 +18,14 @@ export async function itemDetailContent(warbondId, value, mode = '') {
   const options = { header, titleId: 'wb-item-title', variant: mode, compare: false };
   const enReady = lang === 'en' ? import('../../i18n/en-loader.js').then(m => m.loadEnglishFor(ref.view === 'armor' ? 'gear-armor' : ref.view)) : null;
   if (ref.view === 'armor') {
-    const [{ armorDetail }] = await Promise.all([import('./gear-armor.js'), enReady]);
-    return armorDetail(ref.target, options);
+    const [{ armorById, armorDetail }] = await Promise.all([import('./gear-armor.js'), enReady]);
+    return armorDetail(armorById(ref.id), options);
   }
   if (ref.view === 'gear') {
-    const [{ weaponDetail }] = await Promise.all([import('./gear.js'), enReady]);
-    return weaponDetail(ref.target, options);
+    const [{ weaponDetail }, { weaponById }] = await Promise.all([import('./gear.js'), import('../gear-shared.js'), enReady]);
+    return weaponDetail(weaponById.get(ref.id), options);
   }
-  const [{ stratagemDetail, loadDemolition }] = await Promise.all([import('./arsenal.js'), enReady]);
+  const [{ stratagemDetail, loadDemolition }, { stratagemById }] = await Promise.all([import('./arsenal.js'), import('../../core/catalog.js'), enReady]);
   const demolitionProfiles = await loadDemolition();
-  return stratagemDetail(ref.target, { ...options, demolition: Object.hasOwn(demolitionProfiles, ref.id), force: demolitionProfiles[ref.id] });
+  return stratagemDetail(stratagemById.get(ref.id), { ...options, demolition: Object.hasOwn(demolitionProfiles, ref.id), force: demolitionProfiles[ref.id] });
 }

@@ -10,11 +10,12 @@ import { L } from './i18n.js';
 import { ballisticsOf, falloffAt, fallsWithRange } from './ballistics.js';
 import { enemySize } from './enemy-size.js';
 import { blastData } from './blast-data.js';
+import { known, blastFalloff } from './attack-stats.js';
+export { known, blastFalloff, WIDE_BLASTS } from './attack-stats.js';
 
 const EPSILON = 1e-9;
 const MAX_HITS = 20000;
 const floor = value => Math.floor(value + EPSILON);
-export const known = value => Number.isFinite(value) && value >= 0;
 const sumKnown = values => values.every(known) ? values.reduce((sum, value) => sum + value, 0) : null;
 
 // Penetration: below the armor value nothing gets through, equal value 65%.
@@ -64,14 +65,6 @@ export function explosionsOf(attack) {
     ap: attack.explosionAp, innerRadius: attack.innerRadius, radius: attack.radius,
   }];
 }
-
-// Blast falloff curves from helldiversotl.com/research/explosion-falloff (game code 7.1.0, the standard
-// curve also measured live; the wiki says linear): x = 0 at the inner radius, 1 at the outer radius.
-// Standard blasts lose strength fast (1 - sqrt x); wide blasts (the Eagle 500kg's main blast, the Hellbombs and the
-// SEAF mini-nuke, as the wiki Damage page names the 500kg and the Hellbomb family) keep most of it (1 - x^2). Demolition force falls off by the same factor.
-// Combat profiles hold no wide blast (the 500kg is a stratagem), so blastAt uses the standard curve.
-export const WIDE_BLASTS = new Set(['eagle-500kg', 'seaf-artillery/mini-nuke', 'hellbomb', 'portable-hellbomb']);
-export const blastFalloff = (x, wide = false) => (x <= 0 ? 1 : x >= 1 ? 0 : wide ? 1 - x * x : 1 - Math.sqrt(x));
 
 // Explosion strength at a distance from its centre: full inside the inner
 // radius, then the falloff curve with AP reduced by one (never below 2).

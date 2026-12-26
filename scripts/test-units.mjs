@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { stratagems, categories, apBands, apBandOf } from '../dist/core/catalog.js';
-import { search, stratagemFields, personalNames, initials, normalize, collabKeywords } from '../dist/core/search.js';
+import { indexedFields, search, scorer, stratagemFields, personalNames, initials, normalize, collabKeywords } from '../dist/core/search.js';
 import { personalWeapons } from '../dist/data/personal-weapons.js';
 import { parseRoute, formatRoute } from '../dist/core/route.js';
 import { josa, countText, outcomeOf, reasonText, aimText, countsByStage } from '../dist/core/explain.js';
@@ -220,6 +220,23 @@ const duneFind = query => search(duneItems, query, item => ({ names: [item.name]
 ok(duneFind('듄').join() === '크리스나이프' && duneFind('dune').join() === '크리스나이프', '듄 and Dune find the Desert Legionnaires items');
 ok(duneFind('ㄷ').join() === '디에스컬레이터', 'one consonant does not name a collab');
 
+// The palette and catalogs reuse indexed fields. Keep the exact same score
+// for reordered names, code variants, optional fields and joined descriptions.
+const searchCases = [
+  ...stratagems.map(item => stratagemFields(item)),
+  ...personalWeapons.map(w => ({ names: personalNames(w) })),
+  ...[...collabItems, ...duneItems].map(item => ({ names: [item.name], keywords: item.keywords })),
+  { names: [null, '타타격'], text: ['긴 설명'.repeat(120), null, '마지막 구절'] },
+];
+let indexed = 0;
+const entryOf = indexedFields(item => { indexed++; return item; });
+for (const query of ['', 'ＡＲ‑２３', '일', 'B1', 'Machine Gun', '워해', 'ㅇㅎㅁ', 'ㄷ', 'ㄱㄷㅈㅁ', 'ㅇㄾ', '격타타', '해머', 'Dune', '설명 마지막', '---']) {
+  const score = scorer(query);
+  assert.deepEqual(searchCases.map(entryOf).map(score), searchCases.map(score), 'indexed search: ' + query);
+}
+assert.equal(indexed, searchCases.length);
+assert.notEqual(search(searchCases, '', entryOf), searchCases, 'sorting an empty search cannot reorder source data');
+
 // --- Routing -----------------------------------------------------------------------
 const route = parseRoute('#/enemy/charger?w=autocannon&m=aphet');
 ok(route.view === 'enemy' && route.id === 'charger' && route.query.w === 'autocannon' && route.query.m === 'aphet', 'parse route');
@@ -281,7 +298,8 @@ for (const [file, seen] of urls) ok(seen.size === 1, `${file} is requested under
   for (const view of VIEWS) {
     const { all, en } = modules[view];
     ok(all.includes('ui/main.js') && all.includes(`ui/views/${view}.js`) && en.includes('i18n/en-loader.js'), `${view}: its own module and the English loader are listed`);
-    ok(en.some(file => file.startsWith('i18n/en/')) || view === 'planets', `${view}: its English is listed`);
+    if (view === 'outposts') ok(all.includes('data/outpost-targets.js') && !en.some(file => file.startsWith('i18n/en/')), 'outpost labels are bilingual');
+    else ok(en.some(file => file.startsWith('i18n/en/')) || view === 'planets', `${view}: its English is listed`);
     assert.deepEqual(list.views[view].map(part => part.map(i => list.files[i].slice(2).split('?')[0])), [all, en], `${view}: index.html has the same list`); checks++;
   }
   ok(modules.enemy.all.includes('data/blast-pieces.js') && !modules.gear.all.includes('data/blast-pieces.js'), 'blast data only where the view waits for it');

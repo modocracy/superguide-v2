@@ -2,11 +2,11 @@
 // the combat engine's count for the editor's aim point.
 import { factionGuides, factionSides } from '../../data/faction-data.js';
 import { enemies } from '../../data/combat-data.js';
-import { pickerEnemyImages } from '../../data/selector-images.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
+import { pickerEnemyImages } from '../../data/enemy-portraits.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
 import { subfactionIcons } from '../../data/subfaction-icons.js';
 import { factionStratagems, factionStratagemsCheckedAt } from '../../data/faction-stratagems.js';
-import { personalWeapons } from '../../data/personal-weapons.js';
+import { weaponList } from '../../data/weapon-list.js';
 import { weaponImages } from '../../data/weapon-images.js';
 // A url() inside a custom property resolves against the stylesheet, so pass an absolute URL.
 const iconUrl = id => globalThis.location ? new URL(subfactionIcons[id].src, globalThis.location.href).href : subfactionIcons[id].src;
@@ -95,7 +95,7 @@ function stratagemPicks(side) {
   if (!recs) return '';
   const item = entry => {
     if (entry.gear) {
-      const weapon = personalWeapons.find(w => w.id === entry.gear);
+      const weapon = weaponList.find(w => w.id === entry.gear);
       return html`<a href="#/gear/${weapon.id}">${weaponImages[weapon.id] ? html`<img class="strat-icon gear-icon" src="${weaponImages[weapon.id].src}" alt="" loading="lazy">` : ''}${weapon.name}</a>`;
     }
     const stratagem = stratagemById.get(entry);

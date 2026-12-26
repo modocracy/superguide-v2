@@ -127,7 +127,8 @@
 
 ### 위키와 계산
 
-- 채권을 바꾸면 `node scripts/build-warbonds.mjs`로 상세·출처·카드(`dist/data/warbond-list.js`)를 함께 만든다. 검색에 쓰는 자료나 아이콘 경로, 영어 번역이 바뀌면 `node scripts/build-search-data.mjs`로 `search-data.js`, `search-more.js`, `search-more-en.js`를 갱신한다. 본문은 현재 언어 파일 하나만 받는다.
+- 채권을 바꾸면 `node scripts/build-warbonds.mjs`로 상세·출처·카드(`dist/data/warbond-list.js`)를 함께 만든다.
+- 검색 대상, 영어 번역, 장비·부스터·스트라타젬, 채권·상점 보상과 가격, 전초기지와 연결 시설, 적·행성 그림과 사진 목록이 바뀌면 원본을 갱신한 뒤 `node scripts/build-search-data.mjs`를 실행한다. 검색용 3개 파일(`search-data.js`, `search-more.js`, `search-more-en.js`)과 [화면별 목록 10개](../scripts/view-data.mjs)를 함께 만든다. 검색 본문은 현재 언어 파일 하나만 받는다. `npm.cmd run check`에서 생성 결과와 첫 화면에 불러오는 모듈을 검사한다.
 - **게임 8.0.0 공식 문장**: 게임 문장표(`db/source/game_strings_ko.tsv`)는 아직 옛 빌드라, 8.0.0에 새로 생긴 이름은 `db/source/game_strings_ko_newer.tsv`에 줄을 더해 쓴다. 문장표를 8.0.0으로 다시 가져오면 그 파일의 줄은 지운다.
 - **방열판별 과열까지**(`scripts/personal-display.mjs` `heatsinkHeat`): 부착물 표에 방열판이 여럿인 에너지 무기(사이·사이스)는 게임 시트 열 값과 방열판 부착물 값으로 방열판마다 과열까지 시간과 예비 탄창을 만든다. 게임 안에서 잰 값(`MEASURED_SINKS`, 사이)이 먼저다.
 - **한 발에 실린 두 번째 직격**(`dist/core/combat.js` `extraDirect`): 전단기 급속 방열판 1발(과열까지 비춘 광선 + 과열 폭발)처럼 관통이 다른 직격 두 개를 한 발로 셀 때 쓴다. 이 칸이 있으면 `routeSignature`와 폭발 위치 계산에도 들어간다.

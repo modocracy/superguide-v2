@@ -4,17 +4,17 @@
 // compact form (strike-sim.js, recoil-sim.js: data-compact), with the detail's default choices.
 import { L } from '../core/i18n.js';
 import { raw, escape } from './dom.js';
-import { hasStrikeSim, syncStrikeSims } from './strike-sim.js';
+import { syncStrikeSims } from './strike-clock.js';
 import { hasRecoilSim } from './recoil-sim.js';
 
 // entries: [{ name, strike: stratagem id or null, recoil: weapon key ('gear/<id>', 'arsenal/<id>') or null }], in the
 // comparison's column order. '' when fewer than two of them have a simulation: one alone compares with nothing.
 export function compareSimsBlock(entries) {
-  const sims = entries.map(entry => ({ name: entry.name, strike: entry.strike && hasStrikeSim(entry.strike) ? entry.strike : null, recoil: entry.recoil && hasRecoilSim(entry.recoil) ? entry.recoil : null }));
+  const sims = entries.map(({ name, strike, recoil }) => ({ name, strike, recoil: recoil && hasRecoilSim(recoil) ? recoil : null }));
   if (sims.filter(sim => sim.strike || sim.recoil).length < 2) return '';
   const strikes = sims.some(sim => sim.strike), recoils = sims.some(sim => sim.recoil);
   const cell = sim => `<div class="compare-sims-cell"><h4>${escape(sim.name)}</h4>${
-    sim.strike ? `<small>${L('폭격 시뮬레이션', 'Strike simulation')}</small><strike-sim class="strike-sim" data-id="${sim.strike}" data-compact></strike-sim>`
+    sim.strike ? `<small>${L('폭격 시뮬레이션', 'Strike simulation')}</small><strike-sim class="strike-sim" data-id="${escape(sim.strike)}" data-compact></strike-sim>`
     : sim.recoil ? `<small>${L('반동 시뮬레이션', 'Recoil simulation')}</small><recoil-sim class="recoil-sim" data-key="${sim.recoil}" data-compact></recoil-sim>`
     : `<p class="faint">${L('시뮬레이션 없음', 'No simulation')}</p>`}</div>`;
   const notes = [

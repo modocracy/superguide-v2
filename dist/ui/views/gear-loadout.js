@@ -3,8 +3,8 @@
 // answers (and with what), which it does not, and what could fill the gap.
 import { personalWeapons } from '../../data/personal-weapons.js';
 import { weaponImages } from '../../data/weapon-images.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
-import { pickerEnemyImages } from '../../data/selector-images.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
+import { pickerEnemyImages } from '../../data/enemy-portraits.js';
 import { SIZE_NAMES } from '../../core/enemy-size.js';
 import { stratagems, stratagemById, categories, categoryOf } from '../../core/catalog.js';
 import { search, stratagemFields, personalNames, withWarbond } from '../../core/search.js';
@@ -66,7 +66,7 @@ function changeChecks(group, ids, checked) {
   const edits = pending[group];
   for (const id of ids) edits.set(id, checked);
   const latest = readList(KEYS[group]);
-  const next = latest.intact ? new Set(latest.items) : prefs[group];
+  const next = new Set(latest.intact ? latest.items : prefs[group]);
   for (const [key, on] of edits) {
     if (on) next.add(key); else next.delete(key);
   }
@@ -190,15 +190,30 @@ function slotSub(id) {
   // English names already carry the code (SG-225 Breaker).
   return [lang === 'en' ? '' : item.code, kind].filter(Boolean).join(' · ');
 }
+const slotTitle = (slot, pinned) => html`${slot.label}${pinned ? html` <em class="lo-pinned-tag">${L('고정', 'Pinned')}</em>` : ''}`;
+const pinLabel = (slot, pinned) => pinned ? L(`${slot.label} 고정 풀기`, `Unpin ${slot.label.toLowerCase()}`) : L(`${slot.label} 고정 (무작위에서 그대로 둠)`, `Pin ${slot.label.toLowerCase()} (kept by Random)`);
+
+// Pinning only affects the next random roll. Keep the focused button and the current results.
+function togglePin(slot, button) {
+  const pinned = !pins.has(slot.key);
+  if (pinned) pins.add(slot.key); else pins.delete(slot.key);
+  const tile = button.closest('.lo-slot');
+  tile.classList.toggle('pinned', pinned);
+  render($('.lo-slot-head > span', tile), slotTitle(slot, pinned));
+  button.setAttribute('aria-pressed', String(pinned));
+  button.title = pinLabel(slot, pinned);
+  button.setAttribute('aria-label', button.title);
+}
+
 function slotTile(slot) {
   const id = slotValue(slot);
   const item = id && itemOf(id);
   const stratagem = item && stratagemById.has(id);
   const kind = slot.stratagem != null ? 'stratagem' : slot.group;
   const pinned = item && pins.has(slot.key);
-  const pinLabel = pinned ? L(`${slot.label} 고정 풀기`, `Unpin ${slot.label.toLowerCase()}`) : L(`${slot.label} 고정 (무작위에서 그대로 둠)`, `Pin ${slot.label.toLowerCase()} (kept by Random)`);
+  const label = pinLabel(slot, pinned);
   return html`<div class="lo-slot ${item ? 'filled' : ''} ${pinned ? 'pinned' : ''}" data-slot-kind="${kind}">
-    <div class="lo-slot-head"><span>${slot.label}${pinned ? html` <em class="lo-pinned-tag">${L('고정', 'Pinned')}</em>` : ''}</span>${item ? html`<span class="lo-slot-tools"><button type="button" class="icon-button lo-slot-detail" data-lo-detail="${id}" aria-label="${L(`${nameOf(id)} 상세 보기`, `${T(nameOf(id))} details`)}" title="${L('상세 보기', 'Details')}">${icon('info', 15)}</button><button type="button" class="icon-button lo-pin" data-pin="${slot.key}" aria-pressed="${Boolean(pinned)}" aria-label="${pinLabel}" title="${pinLabel}">${icon('pin', 14)}</button><button type="button" class="icon-button lo-clear" data-clear="${slot.key}" aria-label="${slot.label} ${L('비우기', 'clear')}" title="${slot.label} ${L('비우기', 'clear')}">${icon('close', 14)}</button></span>` : ''}</div>
+    <div class="lo-slot-head"><span>${slotTitle(slot, pinned)}</span>${item ? html`<span class="lo-slot-tools"><button type="button" class="icon-button lo-slot-detail" data-lo-detail="${id}" aria-label="${L(`${nameOf(id)} 상세 보기`, `${T(nameOf(id))} details`)}" title="${L('상세 보기', 'Details')}">${icon('info', 15)}</button><button type="button" class="icon-button lo-pin" data-pin="${slot.key}" aria-pressed="${Boolean(pinned)}" aria-label="${label}" title="${label}">${icon('pin', 14)}</button><button type="button" class="icon-button lo-clear" data-clear="${slot.key}" aria-label="${slot.label} ${L('비우기', 'clear')}" title="${slot.label} ${L('비우기', 'clear')}">${icon('close', 14)}</button></span>` : ''}</div>
     <button type="button" class="lo-slot-pick" data-slot="${slot.key}" aria-label="${slot.label} ${item ? L(`${nameOf(id)} 바꾸기`, `change ${T(nameOf(id))}`) : L('고르기', 'choose')}" title="${item ? L('눌러서 바꾸기', 'Tap to change') : ''}">
       ${item ? html`${slotArt(id)}
         <span class="lo-slot-text"><b>${nameOf(id)}</b><small>${slotSub(id)}</small>
@@ -909,8 +924,16 @@ export async function renderLoadout(panel, options) {
   const anyPicked = combatPicked || Boolean(env.loadout.ar);
   const draft = panel.querySelector?.('#lo-save-name')?.value ?? '';
   // Swap suggestions stay within owned gear while 'owned gear only' is on.
-  const result = combatPicked ? core.loadoutView(env.loadout, faction.id, { shieldCleared: true, allowed: available }) : null;
-  lastView = { faction, result };
+  const { p, s, g, st } = env.loadout;
+  // Pinning, saving a name or changing armor does not affect enemy coverage.
+  // changeChecks replaces the owned set even if storage is unavailable.
+  const key = JSON.stringify([p, s, g, st, faction.id]);
+  const owned = prefs.ownedOnly ? prefs.owned : null;
+  if (!lastView || key !== lastView.key || owned !== lastView.owned) {
+    const result = combatPicked ? core.loadoutView(env.loadout, faction.id, { shieldCleared: true, allowed: available }) : null;
+    lastView = { key, owned, faction, result };
+  }
+  const { result } = lastView;
   render(panel, html`
     <section class="panel lo-builder">
       <div class="lo-slots">${SLOTS.map(slotTile)}</div>
@@ -969,7 +992,7 @@ function bind(panel) {
   panel.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target || !env) return;
-    const slot = SLOTS.find(item => item.key === (target.dataset.slot || target.dataset.clear || target.dataset.fixSlot));
+    const slot = SLOTS.find(item => item.key === (target.dataset.slot || target.dataset.clear || target.dataset.fixSlot || target.dataset.pin));
     if (target.dataset.slot) openPicker(slot);
     else if (target.dataset.clear) setSlot(slot, '');
     else if (target.dataset.fixSlot) setSlot(slot, target.dataset.fixId);
@@ -977,7 +1000,7 @@ function bind(panel) {
     else if (target.hasAttribute('data-lo-reset')) { remember(); Object.assign(env.loadout, { p: '', s: '', g: '', ar: '', st: ['', '', '', ''] }); env.onChange(); }
     else if (target.hasAttribute('data-lo-undo')) undo();
     else if (target.hasAttribute('data-lo-random')) return rollRandom();
-    else if (target.dataset.pin) { if (pins.has(target.dataset.pin)) pins.delete(target.dataset.pin); else pins.add(target.dataset.pin); renderLoadout(panelEl, env); }
+    else if (target.dataset.pin) togglePin(slot, target);
     else if (target.dataset.loDetail) env.showDetail?.(target.dataset.loDetail);
     else if (target.dataset.loWarbond) env.showWarbond?.(target.dataset.loWarbond);
     else if (target.dataset.loLoad) { const item = prefs.saved[Number(target.dataset.loLoad)]; if (item) loadSaved(item); }

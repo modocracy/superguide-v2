@@ -1,7 +1,7 @@
 // The catalogue and its in-browser tool must agree on both the count and the IDs.
 import { categories, apBands, stratagems, withVariant } from './catalog.js';
 import { L } from './i18n.js';
-import { search, stratagemFields } from './search.js';
+import { indexedFields, search, stratagemFields } from './search.js';
 import { warbondSources } from '../data/warbond-sources.js';
 
 // The category filter: each catalogue category, with two cuts of the support weapons after it (user request
@@ -33,8 +33,10 @@ export const CHARGE_RANGE = new Set(['epoch']);
 // A charge weapon's fully charged numbers, which its AP filter and sorts go by (user request 2026-11-26).
 export const chargeTop = item => CHARGE_RANGE.has(item.id) && item.variants?.length > 1 ? withVariant(item, item.variants.at(-1)) : item;
 
+const fields = indexedFields(item => stratagemFields(item, warbondSources[`arsenal/${item.id}`]));
+
 export function filterStratagems({ c = [], ap, q }, items = stratagems) {
   const band = apBands.find(item => item.id === ap);
   const matching = items.filter(item => matchKinds(item, c) && (!band || band.test(chargeTop(item))));
-  return search(matching, q, item => stratagemFields(item, warbondSources[`arsenal/${item.id}`]));
+  return search(matching, q, fields);
 }

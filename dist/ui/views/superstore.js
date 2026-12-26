@@ -3,18 +3,18 @@
 //   #/superstore?q=<name>&kind=<type> or #/superstore?f=<page>-<cell>
 import { superstorePages, superstoreBoard, superstoreTotal } from '../../data/superstore.js';
 import { warbonds } from '../../data/warbond-list.js';
-import { warbondItemImages } from '../../data/warbond-item-images.js';
+import { storeImages } from '../../data/superstore-images.js';
 import { currencyIcons } from '../../data/currency-icons.js';
-import { personalWeapons } from '../../data/personal-weapons.js';
+import { weaponList } from '../../data/weapon-list.js';
+import { renderItems } from '../list.js';
 import { html, render, $, $$, icon } from '../dom.js';
-import { L, lang, locale, plural } from '../../core/i18n.js';
-import { collabKeywords, personalNames, scorer } from '../../core/search.js';
+import { L, lang, count, plural } from '../../core/i18n.js';
+import { collabKeywords, indexedFields, personalNames, scorer } from '../../core/search.js';
 import { formatRoute } from '../../core/route.js';
 import { storeTabs, markTile } from '../store-tabs.js';
 
-const count = value => value.toLocaleString(locale());
 const warbondById = new Map(warbonds.map(warbond => [warbond.id, warbond]));
-const weaponById = new Map(personalWeapons.map(weapon => [weapon.id, weapon]));
+const weaponById = new Map(weaponList.map(weapon => [weapon.id, weapon]));
 const wikiUrl = title => `https://helldivers.wiki.gg/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`;
 const KIND = {
   armor: ['아머', 'Armor'], helmet: ['헬멧', 'Helmet'], cape: ['망토', 'Cape'], 'player-card': ['플레이어 카드', 'Player card'],
@@ -37,16 +37,17 @@ const boards = superstorePages.map(page => {
   return { ...page, tiles };
 });
 const storeItems = boards.flatMap(board => board.tiles);
+const fields = indexedFields(item => item);
 export function matchingStoreItems(query, kind) {
   const match = scorer(query);
-  return storeItems.filter(item => (!kind || item.kind === kind) && match(item));
+  return storeItems.filter(item => (!kind || item.kind === kind) && (!query || match(fields(item))));
 }
 
 // Weapons and armor open the site's own entry; capes, cards and emotes link to the wiki.
 // cell: '<page>-<n>' (n-th tile of that page), the key the search's f= parameter marks.
 function tile(item) {
   const { cell, weapon, label: name, sub, kindLabel: kind } = item;
-  const image = item.image ? warbondItemImages[item.image] : null;
+  const image = item.image ? storeImages[item.image] : null;
   const href = weapon ? formatRoute({ view: 'gear', id: weapon.id })
     : item.ref?.view === 'armor' ? formatRoute({ view: 'gear', query: { tab: 'armor', d: item.ref.id } }) : null;
   const body = html`<span class="wb-tile-cost">${SC}<span>${count(item.cost)}</span><span class="sr-only"> SC</span></span>
@@ -106,6 +107,8 @@ export function mount(container, ctx) {
   });
 }
 
+const matchLabel = item => html`<li><span>${item.label} · ${item.kindLabel}</span><b>${count(item.cost)} SC</b></li>`;
+
 export function update({ query }) {
   const focus = storeItems.some(item => item.cell === query.f) ? query.f : '';
   const q = focus ? '' : query.q || '';
@@ -127,8 +130,8 @@ export function update({ query }) {
     }
     page.hidden = !hits.length;
     const labels = filtered ? hits : hits.filter(item => item.cell === focus);
-    render($('.ss-matches', page), labels.map(item =>
-      html`<li><span>${item.label} · ${item.kindLabel}</span><b>${count(item.cost)} SC</b></li>`));
+    const list = $('.ss-matches', page);
+    if (labels.length || list.firstChild) renderItems(list, labels, matchLabel);
   }
   const sum = matches.reduce((total, item) => total + item.cost, 0);
   $('#ss-count', root).textContent = filtered

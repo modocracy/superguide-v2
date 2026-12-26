@@ -17,3 +17,17 @@
 /dist/data/blast-zones.js text eol=lf
 /dist/data/blast-zone-ids.js text eol=lf
 /dist/data/blast-pieces.js text eol=lf
+# scripts/build-search-data.mjs writes LF and the checks compare the full output.
+/dist/data/search-data.js text eol=lf
+/dist/data/search-more.js text eol=lf
+/dist/data/search-more-en.js text eol=lf
+/dist/data/outpost-targets.js text eol=lf
+/dist/data/enemy-portraits.js text eol=lf
+/dist/data/stratagem-icon-paths.js text eol=lf
+/dist/data/planet-thumbnails.js text eol=lf
+/dist/data/warbond-covers.js text eol=lf
+/dist/data/weapon-list.js text eol=lf
+/dist/data/warbond-rewards.js text eol=lf
+/dist/data/superstore-images.js text eol=lf
+/dist/data/superstore-links.js text eol=lf
+/dist/data/armory-names.js text eol=lf

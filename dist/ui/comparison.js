@@ -1,5 +1,6 @@
 // Side-by-side gear and stratagem comparisons share selection, navigation and
 // accessibility. Each view supplies its own rows and calculations.
+import { renderItems } from './list.js';
 import { formatRoute } from '../core/route.js';
 import { L, T } from '../core/i18n.js';
 import { $, $$, html, icon, render, copyPageLink } from './dom.js';
@@ -52,6 +53,13 @@ export function createComparison({ state, byId, name, content, label }) {
     const selected = state.compare.has(id);
     return html`<button class="compare-toggle" type="button" data-compare="${id}" aria-pressed="${selected}" aria-label="${buttonLabel(id)}" title="${compareAction(selected)}">${buttonIcon(selected)}</button>`;
   }
+  // A filtered-out card misses in-place selection updates. Check it when it returns.
+  function renderCards(grid, items, card, empty) {
+    renderItems(grid, items, card, {
+      empty, version: state.mod,
+      current: (node, item) => node.classList.contains('selected') === state.compare.has(item.id),
+    });
+  }
   function renderTray() {
     const tray = $('[data-compare-tray]', root);
     const names = [...state.compare].map(title);
@@ -71,6 +79,7 @@ export function createComparison({ state, byId, name, content, label }) {
     const previous = state.compare;
     state.compare = new Set(ids);
     for (const id of new Set([...previous, ...ids])) {
+      if (previous.has(id) === state.compare.has(id)) continue;
       const control = $(`[data-compare="${CSS.escape(id)}"]`, root);
       if (!control) continue;
       const selected = state.compare.has(id);
@@ -142,5 +151,5 @@ export function createComparison({ state, byId, name, content, label }) {
     show();
   }
   function clear() { differences = false; select([]); }
-  return { mount, button, toggle, renderTray, clear, open, remove, update };
+  return { mount, button, toggle, renderCards, clear, open, remove, update };
 }

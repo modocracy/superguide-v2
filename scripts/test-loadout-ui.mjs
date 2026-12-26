@@ -112,6 +112,7 @@ try {
   assert.ok([...missionHellbombSites].every(id => structures.some(s => s.id === id)));
   const upcoming = new Set(Object.entries(warbondSources).filter(([, source]) => source.unreleased).map(([key]) => key.split('/')[1]));
   const suggestions = new Set();
+  let checkedOwnership = false;
   for (const f of ['terminid', 'automaton', 'illuminate']) {
     Object.assign(loadout, { f, p: 'liberator', st: ['quasar', 'quasar', 'reinforce', ''] });
     await renderLoadout(panel, options);
@@ -123,16 +124,50 @@ try {
     for (const [, id] of panel.innerHTML.matchAll(/data-fix-id="([^"]+)"/g)) {
       suggestions.add(id);
       assert.ok(!upcoming.has(id), id + ' is not available for a swap');
+      const bond = warbondSources['gear/' + id] ?? warbondSources['arsenal/' + id];
+      if (checkedOwnership || !bond || bond.id === 'helldivers-mobilize') continue;
+      // The store is still unreadable. An in-tab change must invalidate the
+      // last shown suggestions even though none of the weapon IDs change.
+      const restrict = checked => handlers.change({ target: { checked, matches: () => true } });
+      const shown = () => panel.innerHTML.includes(`data-fix-id="${id}"`);
+      restrict(true);
+      assert.equal(shown(), false, 'hide a suggestion from an unowned warbond');
+      tick(bond.id, true);
+      assert.equal(shown(), true, 'include the newly owned suggestion');
+      tick(bond.id, false);
+      assert.equal(shown(), false, 'remove it again without changing loadout');
+      restrict(false);
+      assert.equal(shown(), true, 'all suggestions return when unrestricted');
+      checkedOwnership = true;
     }
     for (const [, id, content] of panel.innerHTML.matchAll(/href="#\/demolition\?s=([^"]+)"([\s\S]*?)<\/article>/g)) {
       if (/임무에서 제공/.test(content)) assert.ok(missionHellbombSites.has(id), id + ': no mission call-in based on force alone');
     }
   }
   assert.ok(suggestions.size, 'a partial loadout should have swap suggestions');
+  assert.ok(checkedOwnership, 'exercised a restricted suggestion');
   const pinned = { p: 'liberator', s: 'senator', g: 'hive', st: ['quasar', 'eagle-500kg', 'orbital-gas', 'orbital-precision'] };
   Object.assign(loadout, pinned, { ar: '' });
   await renderLoadout(panel, options);
-  for (const pin of ['p', 's', 'g', 'st0', 'st1', 'st2', 'st3']) click({ pin });
+  const beforePin = panel.innerHTML;
+  for (const pin of ['p', 's', 'g', 'st0', 'st1', 'st2', 'st3']) {
+    const caption = {}, attributes = {};
+    const tile = { querySelector: () => caption, classList: { toggle(name, on) { attributes[name] = on; } } };
+    const button = {
+      dataset: { pin }, hasAttribute: () => false,
+      closest: selector => selector === 'button' ? button : tile,
+      setAttribute(name, value) { attributes[name] = value; },
+    };
+    for (const pinned of [true, false, true]) {
+      handlers.click({ target: button });
+      assert.equal(attributes.pinned, pinned);
+      assert.equal(attributes['aria-pressed'], String(pinned));
+      assert.equal(attributes['aria-label'], button.title);
+      assert.equal(button.title.includes('풀기'), pinned);
+      assert.equal(caption.innerHTML.includes('lo-pinned-tag'), pinned);
+    }
+  }
+  assert.equal(panel.innerHTML, beforePin, 'pinning leaves the rest of the panel intact');
   const pending = click({}, 'data-lo-random');
   panel.hidden = true;
   await pending;

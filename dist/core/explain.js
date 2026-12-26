@@ -2,19 +2,11 @@
 // edition). No numbers are computed here beyond formatting; everything shown
 // comes from the engines or the data.
 import { explosionsOf, partPool } from './combat.js';
-import { L, T, lang, locale, plural } from './i18n.js';
+import { L, T, lang, num, plural } from './i18n.js';
 import { ballisticsOf, falloffAt, fallsWithRange } from './ballistics.js';
 
-// One formatter for the page: toLocaleString builds a new one on every call, about 25 times slower.
-const formats = {};
-const format = value => (formats[locale()] ??= new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 })).format(value);
-export const num = value => Number.isFinite(value) ? format(value) : L('미확인', 'Unverified');
-// The strongest of several attacks ({ demo, stun, push }): highest demolition, then stagger, then push.
-const forceRank = part => [part.demo ?? -1, part.stun ?? -1, part.push ?? -1];
-export function strongest(list) {
-  const beats = (a, b) => { const x = forceRank(a), y = forceRank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
-  return list.reduce((best, part) => !best || beats(part, best) ? part : best, null);
-}
+export { num };
+export { strongest } from './attack-stats.js';
 export const pct = value => Number.isFinite(value) ? `${num(value)}%` : L('미확인', 'Unverified');
 export const stageName = stage => stage.copy ? `${T(stage.part.name)} (${L(`${stage.copy}번째`, `copy ${stage.copy}`)})` : T(stage.part.name);
 

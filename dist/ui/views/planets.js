@@ -2,14 +2,14 @@
 //   #/planets?tab=<dss|conditions|hazards|modifiers|biomes|time|status>&b=<id>   (no tab: the first, dss)   (b: scroll to and mark one card of that tab, e.g. a biome)
 import { conditions, gloomLevels, specialEffects, operationModifiers, eventEffects, eventKinds, biomes, statusEffects, hazards, playablePlanetCount } from '../../data/planets.js';
 import { planetTimeScales } from '../../data/planet-time.js';
-import { biomeImages } from '../../data/biome-images.js';
-import { hazardImages } from '../../data/hazard-images.js';
+import { biomeImages, hazardImages } from '../../data/planet-thumbnails.js';
 import { hazardRenders, hazardThumbs } from '../../data/hazard-renders.js';
 import { hazardScenes, sceneThumbs } from '../../data/hazard-scenes.js';
+import { renderItems } from '../list.js';
 import { html, render, raw, $, $$, badge, external, icon } from '../dom.js';
 import { L, lang } from '../../core/i18n.js';
 import { formatRoute } from '../../core/route.js';
-import { scorer } from '../../core/search.js';
+import { indexedFields, scorer } from '../../core/search.js';
 import { planetTabs } from '../../core/planet-tabs.js';
 
 const TABS = planetTabs.map(([id, ko, en]) => ({ id, name: L(ko, en), icon: `tab-${id}` }));
@@ -155,6 +155,8 @@ const clockRows = planetTimeScales.map(({ en, rate }) => {
   return { planet, biome, rate, names };
 });
 
+const clockFields = indexedFields(row => row);
+
 function timeTab() {
   const hint = L('행성, 섹터, 생물군계 검색', 'Search planets, sectors or biomes');
   return html`<p class="lede-note">${L('행성마다 현지 시각이 흐르는 속도가 다릅니다. 낮은 06시부터 18시까지, 밤은 18시부터 이튿날 06시까지입니다. 은하 지도에서 시각 옆 해와 달 아이콘이 이때 바뀝니다.',
@@ -179,12 +181,12 @@ function timeTab() {
 function renderClocks() {
   const match = scorer(state.q);
   const rows = clockRows.filter(row => (!state.sector || state.sector === row.planet.sectorEn)
-    && (!state.reverse || row.rate < 0) && match(row));
+    && (!state.reverse || row.rate < 0) && (!state.q || match(clockFields(row))));
   rows.sort((a, b) => (Math.abs(b.rate) - Math.abs(a.rate)) * (state.timeSort === 'asc' ? 1 : -1));
   $('.planet-checked', root).textContent = L(`행성 ${playablePlanetCount}개 중 ${rows.length}개`, `${rows.length} of ${playablePlanetCount} planets`);
   $('#time-empty', root).hidden = rows.length > 0;
   $('#time-list', root).hidden = !rows.length;
-  render($('.time-table tbody', root), rows.map(({ planet, biome, rate }) => {
+  renderItems($('.time-table tbody', root), rows, ({ planet, biome, rate }) => {
     const link = formatRoute({ view: 'planets', query: { tab: 'biomes', b: biome.id, planet: planet.en } });
     const biomeLink = html`<a href="${link}">${title(biome)}</a>`;
     return html`<tr ${rate < 0 ? 'data-reverse' : ''}><th scope="row">${planetLink(planet)}${lang !== 'en' && planet.name !== planet.en ? html`<small>${planet.en}</small>` : ''}
@@ -193,7 +195,7 @@ function renderClocks() {
       <td>${biomeLink}</td>
       <td><b>${L(`${rate}배`, `${rate}x`)}</b>${rate < 0 ? html`<small>${L('거꾸로 흐름', 'runs backwards')}</small>` : ''}</td>
       <td>${duration(Math.round(1440 / Math.abs(rate)))}</td></tr>`;
-  }));
+  });
 }
 
 // The wiki's damage type icons (Damage_*_Icon.svg, Dogo314) for the statuses (user request 2026-11-24); poison has

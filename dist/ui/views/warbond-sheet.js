@@ -2,24 +2,18 @@
 // keeping the main warbond grid free of weapon, armor, stratagem and tile-image data).
 import { currencyIcons } from '../../data/currency-icons.js';
 import { warbonds, warbondTiers, warbondBoard } from '../../data/warbonds.js';
-import { boosters } from '../../data/boosters.js';
-import { armors } from '../../data/armor.js';
-import { warbondImages } from '../../data/warbond-images.js';
-import { warbondItemImages } from '../../data/warbond-item-images.js';
-import { weaponImages } from '../../data/weapon-images.js';
-import { personalWeapons } from '../../data/personal-weapons.js';
+import { warbondImages } from '../../data/warbond-covers.js';
+import { rewardLinks, armorSets, rewardImages, gamePictures, boosterIcons } from '../../data/warbond-rewards.js';
 import { formatRoute } from '../../core/route.js';
-import { stratagemById } from '../../core/catalog.js';
 import { html, raw, badge, external, icon } from '../dom.js';
-import { L, T, lang, locale } from '../../core/i18n.js';
+import { L, lang, count } from '../../core/i18n.js';
 
 const byId = new Map(warbonds.map(item => [item.id, item]));
 export const warbondById = id => byId.get(id);
-const weaponById = new Map(personalWeapons.map(item => [item.id, item]));
 // Armor tiles carry no ref (the armor list is built from the warbonds, not the other way
 // round), so they are matched by warbond and official name. Some tiles add " Armor".
 const armorKey = (warbondId, name) => `${warbondId}|${name.replace(/ Armor$/, '')}`;
-const armorByTile = new Map(armors.filter(armor => armor.source.kind === 'warbond').map(armor => [armorKey(armor.source.warbondId, armor.en), armor]));
+const armorByTile = new Map(armorSets.map(armor => [armorKey(armor.warbondId, armor.en), { ...armor, view: 'armor' }]));
 
 // Korean name of a tile without a site entry: cosmetics and boosters carry it (`ko`, from the
 // build); a helmet takes the Korean name of the armor set with its name (or its wiki link, the
@@ -32,7 +26,6 @@ export function koreanTileName(item, warbondId) {
 }
 
 const unconfirmedText = () => L('미확인', 'Unconfirmed');
-const count = value => value.toLocaleString(locale());
 const tierName = id => warbondTiers.find(tier => tier.id === id)?.name || id;
 const wikiUrl = title => `https://helldivers.wiki.gg/wiki/${encodeURIComponent(title.replaceAll(' ', '_')).replace(/%2F/g, '/')}`;
 const unconfirmed = (title = '') => html`<span class="badge unknown" ${title ? html`title="${title}"` : ''}>${unconfirmedText()}</span>`;
@@ -60,18 +53,19 @@ export function resolveWarbondItem(warbondId, value) {
   if (typeof value !== 'string') return null;
   const [view, id, extra] = value.split('/');
   if (extra != null || !id || !['gear', 'arsenal', 'armor'].includes(view)) return null;
-  return (byId.get(warbondId)?.pages.flatMap(page => page.items) ?? [])
-    .map(item => siteEntry(item, warbondId)).find(ref => ref?.view === view && ref.id === id) ?? null;
+  const bond = byId.get(warbondId);
+  if (!bond) return null;
+  for (const page of bond.pages) for (const item of page.items) {
+    const ref = siteEntry(item, warbondId);
+    if (ref?.view === view && ref.id === id) return ref;
+  }
+  return null;
 }
 
 // The site entry a reward tile opens in the item pane, or null when the site has none.
 function siteEntry(item, warbondId) {
-  if (item.ref) {
-    const target = item.ref.view === 'gear' ? weaponById.get(item.ref.id) : item.ref.view === 'arsenal' ? stratagemById.get(item.ref.id) : null;
-    return target ? { view: item.ref.view, id: item.ref.id, target } : null;
-  }
-  const armor = item.kind === 'armor' ? armorByTile.get(armorKey(warbondId, item.name)) : null;
-  return armor ? { view: 'armor', id: armor.id, target: armor } : null;
+  if (item.ref) return rewardLinks[`${item.ref.view}/${item.ref.id}`] ?? null;
+  return item.kind === 'armor' ? armorByTile.get(armorKey(warbondId, item.name)) ?? null : null;
 }
 
 // Armor has no page of its own: its full page is the armor tab, scrolled to that set.
@@ -85,16 +79,16 @@ const MEDAL = raw(`<img class="wb-medal" src="${currencyIcons.medal.src}" alt=""
 // Weapons, stratagems and armor with a site entry open in the item pane; other items link to the wiki.
 // cell: '<page>-<n>' (n-th tile of that page), the key the search's f= parameter marks.
 export function tile(item, warbondId, { placed = true, cell = '', tier = '' } = {}) {
-  const ref = siteEntry(item, warbondId), target = ref?.target;
-  const ko = target ? null : koreanTileName(item, warbondId);
+  const ref = siteEntry(item, warbondId);
+  const ko = ref ? null : koreanTileName(item, warbondId);
   // Official English directly (not via the dictionary: a Korean name can be shared, e.g. 스토커).
-  const shownName = target ? L(target.name || target.en, target.en || target.name) : item.kind === 'super-credits' && item.superCredits ? `${count(item.superCredits)} SC` : ko ? L(ko, item.name) : item.name;
-  const sub = lang === 'en' ? '' : target ? (target.name && target.name !== target.en ? target.en : '') : ko ? item.name : '';
+  const shownName = ref ? L(ref.name || ref.en, ref.en || ref.name) : item.kind === 'super-credits' && item.superCredits ? `${count(item.superCredits)} SC` : ko ? L(ko, item.name) : item.name;
+  const sub = lang === 'en' ? '' : ref ? (ref.name && ref.name !== ref.en ? ref.en : '') : ko ? item.name : '';
   // A weapon whose gear picture is its game model's render (weapon-images.js "game") shows that picture on its tile
   // too (user request 2026-12-10: the wiki's pictures of the new weapons are small or missing).
-  const gamePicture = ref?.view === 'gear' && weaponImages[ref.id]?.game ? weaponImages[ref.id] : null;
-  const booster = item.kind === 'booster' && boosters.find(b => b.en === item.name)?.icon;
-  const image = gamePicture ?? (booster ? { src: booster.src, width: 128, height: 128 } : warbondItemImages[item.image]);
+  const gamePicture = ref?.view === 'gear' ? gamePictures[ref.id] : null;
+  const booster = item.kind === 'booster' ? boosterIcons[item.name] : null;
+  const image = gamePicture ?? booster ?? rewardImages[item.image];
   const notes = [];
   if (item.costStatus !== 'confirmed') notes.push(L(`비용 미확인: 템플릿 ${item.templateCost ?? '—'} · 표 ${item.tableCost ?? '—'}`, `Cost unconfirmed: template ${item.templateCost ?? '—'} · table ${item.tableCost ?? '—'}`));
   if (item.pageStatus) notes.push(L(`페이지 미확인: 표에는 ${item.tablePage}페이지`, `Page unconfirmed: the table puts it on page ${item.tablePage}`));
@@ -103,13 +97,13 @@ export function tile(item, warbondId, { placed = true, cell = '', tier = '' } = 
   const cost = item.cost != null
     ? html`<span class="wb-tile-cost">${MEDAL}<span>${count(item.cost)}</span><span class="sr-only">${L(' 메달', ' medals')}</span></span>`
     : html`<span class="wb-tile-cost">${unconfirmed()}</span>`;
-  const wiki = !target && item.kind !== 'super-credits' && item.kind !== 'title';
+  const wiki = !ref && item.kind !== 'super-credits' && item.kind !== 'title';
   const body = html`${cost}
     <span class="wb-tile-kind">${kindLabel(item)}</span>
     ${image ? html`<img class="wb-tile-img" src="${image.src}" alt="" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">` : ''}
     <span class="wb-tile-name"><b>${shownName}${wiki ? html`<span aria-hidden="true"> ↗</span>` : ''}</b>${sub ? html`<small>${sub}</small>` : ''}</span>
     ${item.costStatus === 'confirmed' && notes.length ? html`<span class="wb-tile-flag">${unconfirmed()}</span>` : ''}`;
-  const inner = target
+  const inner = ref
     ? html`<a class="wb-tile-body" data-wb-item="${ref.view}/${ref.id}" href="${formatRoute({ view: 'warbonds', id: warbondId, query: { t: tier, item: `${ref.view}/${ref.id}` } })}" title="${title}">${body}</a>`
     : wiki ? html`<a class="wb-tile-body" href="${wikiUrl(item.link || item.name)}" target="_blank" rel="noopener noreferrer" title="${title}\n${L('위키에서 보기 ↗', 'View on the wiki ↗')}">${body}</a>`
       : html`<div class="wb-tile-body" title="${title}">${body}</div>`;
@@ -118,7 +112,7 @@ export function tile(item, warbondId, { placed = true, cell = '', tier = '' } = 
 }
 
 // One page as the in-game 5×3 board. A page whose template layout does not fill the board
-// (layoutStatus 미확인: an announced warbond, Desert Legionnaires) falls back to one cell per item.
+// falls back to one cell per item until its layout is known.
 export function pageBlock(page, warbond, tier = '') {
   const unlock = page.number === 1 ? L('처음부터 해금', 'Unlocked from the start')
     : page.unlock != null ? L(html`이 채권에서 메달 <b>${count(page.unlock)}</b>개 사용 시 해금`, html`Unlocks after spending <b>${count(page.unlock)}</b> medals in this warbond`)

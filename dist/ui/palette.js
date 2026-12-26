@@ -3,9 +3,9 @@
 import { categoryOf } from '../core/stratagem-categories.js';
 import { planetTabs } from '../core/planet-tabs.js';
 import { outpostNames } from '../core/outpost-names.js';
-import { rankedMatches, scorer, normalize, stratagemFields, personalNames, collabKeywords, withWarbond } from '../core/search.js';
+import { indexedFields, rankedMatches, scorer, normalize, stratagemFields, personalNames, collabKeywords, withWarbond } from '../core/search.js';
 import { searchData } from '../data/search-data.js';
-import { warbondImages } from '../data/warbond-images.js';
+import { warbondImages } from '../data/warbond-covers.js';
 import { html, render, $ } from './dom.js';
 import { L, lang } from '../core/i18n.js';
 
@@ -106,6 +106,7 @@ export function createPalette(ctx, loadMore = loadDescriptions) {
     })) },
   ];
 
+  const fields = indexedFields(item => item.fields);
   const dialog = $('#palette');
   const input = $('#palette-input');
   const list = $('#palette-results');
@@ -165,7 +166,7 @@ export function createPalette(ctx, loadMore = loadDescriptions) {
     const shown = !query ? groups.filter(g => g.id === 'enemies' || g.id === 'stratagems')
       .map(g => ({ name: g.name, items: g.items.slice(0, 4) }))
       : !normalize(query) ? [] : groups.flatMap(group => {
-        const hits = rankedMatches(group.items, score, item => item.fields);
+        const hits = rankedMatches(group.items, score, fields);
         if (!hits.length) return [];
         return [{ name: group.name, items: hits.slice(0, LIMIT).map(hit => hit.item), rank: hits[0].rank, bond: group.id === 'warbonds' }];
       }).sort((a, b) => b.rank - a.rank || Number(b.bond) - Number(a.bond));
@@ -192,9 +193,11 @@ export function createPalette(ctx, loadMore = loadDescriptions) {
   }
   function move(step) {
     if (!results.length) return;
+    list.querySelector(`#pal-${active}`)?.setAttribute('aria-selected', 'false');
     active = (active + step + results.length) % results.length;
-    for (const option of list.querySelectorAll('[role="option"]')) option.setAttribute('aria-selected', String(Number(option.dataset.index) === active));
-    list.querySelector(`#pal-${active}`)?.scrollIntoView({ block: 'nearest' });
+    const option = list.querySelector(`#pal-${active}`);
+    option?.setAttribute('aria-selected', 'true');
+    option?.scrollIntoView({ block: 'nearest' });
     input.setAttribute('aria-activedescendant', `pal-${active}`);
   }
   function choose(index) {

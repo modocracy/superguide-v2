@@ -37,6 +37,7 @@ await import('./test-game-names.mjs');
 await import('./test-game-sheets.mjs');
 await import('./test-i18n.mjs');
 await import('./test-search-data.mjs');
+await import('./test-view-data.mjs');
 await import('./test-guide-totals.mjs');
 await import('./test-blast-shock.mjs');
 await import('./test-loadout-ui.mjs');

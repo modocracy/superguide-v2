@@ -47,6 +47,24 @@ export const initials = value => {
   return n.length <= 400 ? cacheSet(initCache, n, out) : out;
 };
 
+const searchText = (text, keywords) => text.length || keywords.length
+  ? normalize([...text, ...keywords].filter(Boolean).join(' ')) : '';
+
+// For immutable catalog entries only. Build the index on first search and
+// keep the original names so initials always use the same Korean jamo handling.
+export function indexedFields(fields) {
+  const index = new WeakMap();
+  return item => {
+    let entry = index.get(item);
+    if (!entry) {
+      const { names, text = [], keywords = [] } = fields(item);
+      entry = { names, keywords, normalizedNames: names.map(normalize), normalizedText: searchText(text, keywords) };
+      index.set(item, entry);
+    }
+    return entry;
+  };
+}
+
 // A query that names a collab keyword outright beats every other match, so those items list first.
 const KEYWORD = 8;
 
@@ -79,13 +97,13 @@ export function scorer(query) {
     const n = normalize(word);
     return n === q || (jamo ? q.length > 1 && initials(word) === q : multiHangul && n.startsWith(q));
   };
-  return ({ names, text = [], keywords = [] }) => {
+  return ({ names, text = [], keywords = [], normalizedNames, normalizedText }) => {
     if (keywords.length && keywords.some(namesKeyword)) return KEYWORD;
     let best = 0;
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
       if (!name) continue;
-      const n = normalize(name);
+      const n = normalizedNames ? normalizedNames[i] : normalize(name);
       if (n === q) return 7;
       if (best >= 6) continue;
       if (n.startsWith(q)) { best = 6; continue; }
@@ -101,10 +119,7 @@ export function scorer(query) {
     }
     if (best) return best;
     // Part of a keyword ('해머', '40k') still finds the collab items, as a phrase would.
-    let joined = '';
-    for (let i = 0; i < text.length; i++) if (text[i]) joined += (joined ? ' ' : '') + text[i];
-    for (let i = 0; i < keywords.length; i++) if (keywords[i]) joined += (joined ? ' ' : '') + keywords[i];
-    return joined && normalize(joined).includes(q) ? 1 : 0;
+    return (normalizedText ?? searchText(text, keywords)).includes(q) ? 1 : 0;
   };
 }
 
@@ -120,6 +135,7 @@ export function rankedMatches(items, score, fields) {
 }
 
 export function search(items, query, fields) {
+  if (!normalize(query)) return [...items];
   return rankedMatches(items, scorer(query), fields).map(entry => entry.item);
 }
 

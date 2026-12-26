@@ -62,6 +62,53 @@ async page => {
       expect(await at('.module-remaining').innerText() === cost, 'restore module costs');
       expect(await at('#module-donation-access-license').isVisible(), 'search by affected weapon');
 
+      await open('warbonds', '#wb-q');
+      const bond = await at('#wb-list article').first().elementHandle();
+      await at('#wb-q').fill('no_such_warbond');
+      expect(await at('#wb-list .empty').isVisible(), 'show an empty list');
+      await at('#wb-q').fill('');
+      await at('#wb-sort').selectOption('new');
+      expect(await bond.evaluate(el => el.isConnected), 'restore and reorder the same cards');
+
+      for (const [view, id] of [['gear', 'liberator'], ['arsenal', 'machine-gun']]) {
+        await open(view, '#' + view + '-q');
+        const search = at('#' + view + '-q');
+        const toggle = at('main [data-compare="' + id + '"]');
+        const detail = at('main [data-open="' + id + '"]');
+        const card = await detail.elementHandle();
+        await detail.click();
+        await at('#sheet[open] #sheet-title').waitFor();
+        await at('#sheet [data-close]').first().click();
+        await at('#sheet[open]').waitFor({ state: 'hidden' });
+        expect(await card.evaluate(el => el.isConnected), view + ': keep the grid behind a detail');
+        await toggle.click();
+        await search.fill('no_such_item');
+        expect(await toggle.count() === 0, view + ': a filtered-out card is not focusable');
+        await at('main [data-compare-clear]').click();
+        await search.fill('');
+        expect(await toggle.getAttribute('aria-pressed') === 'false' && !await at('main .card.selected').count(),
+          view + ': clear the comparison even for detached cards');
+      }
+      const cooldown = at('[data-id="machine-gun"] .card-cooldown');
+      const enabled = await cooldown.getAttribute('aria-label');
+      await at('#arsenal-q').fill('500');
+      await at('[data-mod="off"]').click();
+      await at('#arsenal-q').fill('');
+      expect(await cooldown.getAttribute('aria-label') !== enabled, 'invalidate filtered cooldowns when modules change');
+      await at('[data-mod="on"]').click();
+      expect(await cooldown.getAttribute('aria-label') === enabled, 'restore module cooldowns');
+      await open('arsenal?compare=orbital-precision,orbital-gatling', '#sheet [data-sims-play]');
+      await tab.waitForFunction(() => {
+        const sims = [...document.querySelectorAll('#sheet strike-sim')];
+        return sims.length === 2 && sims.every(sim => sim.built);
+      });
+      await at('#sheet [data-sims-play]').click();
+      await tab.waitForFunction(() => document.querySelector('#sheet .compare-sims output')?.textContent);
+      expect(await tab.evaluate(() => {
+        const [a, b] = document.querySelectorAll('#sheet strike-sim');
+        return a.tEnd > 0 && a.tEnd === b.tEnd;
+      }), 'strike comparisons keep a shared clock');
+
       await open('gear', '#gear-q');
       for (const id of ['liberator', 'liberator-carbine', 'coyote']) await at('main [data-compare="' + id + '"]').click();
       await at('[data-compare-tray]:visible [data-compare-open]').click();
@@ -75,12 +122,36 @@ async page => {
       await at('#sheet[open]').waitFor({ state: 'hidden' });
 
       await open('demolition?s=research', '#demo-result h2');
+      const research = await at('#demo-structures [data-structure="research"]').elementHandle();
       await at('#demo-structure-q').fill('no_such_structure');
       expect(await at('#demo-result').isHidden(), 'hide unrelated verdict');
       await at('#demo-structure-q').press('Escape');
       expect(await at('#demo-result').isVisible(), 'clear search and restore verdict');
+      expect(await research.evaluate(node => node.isConnected && node.getAttribute('aria-current') === 'true'),
+        'restore the selected structure in its original group');
+      for (const [route, input, list, term, id] of [
+        ['g=halt&m=stun', '#demo-gear-q', '#demo-gear', 'Purifier', 'data-gear'],
+        ['w=epoch&m=charged', '#demo-q', '#demo-weapons', '500', 'data-weapon'],
+      ]) {
+        await open('demolition?' + route, input);
+        await at(input).fill(term);
+        expect(await at('#demo-result').isHidden(), 'filter out the original demolition selection');
+        const next = at(list + ' button').first();
+        const chosen = await next.getAttribute(id);
+        await next.click();
+        await at(input).fill('');
+        const current = at(list + ' [aria-current="true"]');
+        expect(await current.count() === 1 && await current.getAttribute(id) === chosen &&
+          await at('#demo-result').isVisible(), 'only the new demolition selection is current when groups return');
+      }
 
       await open('planets?tab=time', '#time-reverse');
+      const clock = await at('.time-table tbody tr').first().elementHandle();
+      await at('#time-search').fill('no_such_planet');
+      expect(await at('#time-empty').isVisible(), 'hide the table without matches');
+      await at('#time-search').fill('');
+      await at('[data-time-sort]').click();
+      expect(await clock.evaluate(row => row.isConnected), 'reuse the same row after clearing and sorting');
       await at('#time-reverse').check();
       const rows = await at('.time-table tbody tr').count();
       await reload();
@@ -95,6 +166,15 @@ async page => {
 
       await open('gear?tab=loadout&p=liberator', '#lo-save-name');
       await at('#lo-save-name').fill(lang + ' test');
+      const pin = at('[data-pin="p"]');
+      const summary = await at('.lo-summary').elementHandle();
+      await pin.focus();
+      for (const pressed of ['true', 'false']) {
+        await tab.keyboard.press('Space');
+        expect(await pin.getAttribute('aria-pressed') === pressed && await pin.evaluate(el => el === document.activeElement),
+          'pin toggles with the keyboard and keeps focus');
+        expect(await summary.evaluate(el => el.isConnected), 'pinning keeps the existing result');
+      }
       await at('[data-lo-save-form] button').click();
       const entry = at('[data-lo-load]').filter({ hasText: lang + ' test' });
       await entry.waitFor();
@@ -124,6 +204,59 @@ async page => {
       await tab.goBack();
       await at('#ss-q').waitFor();
       expect(await at('#ss-q').inputValue() === 'SS-500', 'no extra picker or search history entry');
+
+      const requested = new Set();
+      tab.on('request', request => requested.add(new URL(request.url()).pathname.split('/').at(-1)));
+      await open('enemy/charger', '[data-render-gallery]');
+      expect(!requested.has('enemy-render-images.js'), 'no gallery metadata in the initial enemy view');
+      await at('[data-render-gallery]').click();
+      await at('#sheet .render-gallery figure:visible img').waitFor();
+      await at('[data-gallery-view="front"]').click();
+      expect(await at('.render-gallery figure[data-view="front"]:visible').count() === 1, 'switch gallery photos');
+      await at('#sheet [data-close]').first().click();
+      await at('#sheet[open]').waitFor({ state: 'hidden' });
+      if (await at('#enemy-q').isHidden()) await at('[data-picker-toggle]').click();
+      await at('#enemy-q').fill('Stalker');
+      await at('[data-enemy="stalker"]').click();
+      if (await at('#enemy-q').isHidden()) await at('[data-picker-toggle]').click();
+      await at('#enemy-q').fill('');
+      expect(await at('[data-enemy][aria-current="true"]').count() === 1 &&
+        await at('[data-enemy="stalker"]').getAttribute('aria-current') === 'true', 'restore filtered enemies with only the new selection active');
+
+      await tab.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+      requested.clear();
+      await tab.goto('http://127.0.0.1:4173/?lang=' + lang + '&test=save-data#/warbonds', { waitUntil: 'domcontentloaded' });
+      await at('#wb-q').waitFor();
+      const first = at('#wb-list [data-open="scope-of-authority"]');
+      await first.focus();
+      await at('[data-action="palette"]').first().focus();
+      expect(!requested.has('warbond-sheet.js') && !requested.has('palette.js'), 'skip speculative imports on Save-Data');
+      await first.click();
+      await at('#sheet[open] .wb-board').first().waitFor();
+      expect(requested.has('warbond-sheet.js'), 'explicitly open a board on Save-Data');
+      expect(!['personal-weapons.js', 'armor.js', 'catalog.js', 'warbond-item.js'].some(file => requested.has(file)),
+        'reading the board alone does not load equipment catalogs');
+      for (const [item, file] of [
+        ['gear/sightliner', 'personal-weapons.js'], ['arsenal/nova', 'catalog.js'], ['armor/ss-15-focal-point', 'armor.js'],
+      ]) {
+        const reward = at(`#sheet [data-wb-item="${item}"]`);
+        await reward.click();
+        await at('#wb-item-title').waitFor();
+        expect(requested.has(file) && query().get('item') === item && await at('.wb-item-pane .detail-grid').first().isVisible(),
+          item + ' loads the selected reward and opens its detail');
+        await at('.wb-item-pane [data-wb-item-close]:visible').first().click();
+        await reward.waitFor();
+        expect(await reward.evaluate(node => node === document.activeElement), 'return focus to ' + item);
+      }
+      await at('#sheet [data-close]').first().click();
+      await at('#sheet[open]').waitFor({ state: 'hidden' });
+      await tab.keyboard.press('Control+k');
+      await at('#palette-input').fill('a');
+      await at('#pal-1').waitFor();
+      await at('#palette-input').press('ArrowDown');
+      expect(await at('#palette-results [aria-selected="true"]').count() === 1 &&
+        await at('#pal-1').getAttribute('aria-selected') === 'true' &&
+        await at('#palette-input').getAttribute('aria-activedescendant') === 'pal-1', 'move only the active option');
       await tab.close();
     }
     expect(!errors.length, errors.join('\n'));

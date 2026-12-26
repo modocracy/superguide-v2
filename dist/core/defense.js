@@ -1,6 +1,6 @@
 // Energy shield recovery. Waiting and refilling are separate phases, and a
 // fully broken shield uses its own delay (the two delays never add up).
-import { known } from './combat.js';
+import { known } from './attack-stats.js';
 
 export function shieldRecovery(defense, remaining) {
   const shield = defense?.type === 'energy' ? defense.shield : null;

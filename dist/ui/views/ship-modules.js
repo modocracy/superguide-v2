@@ -9,9 +9,8 @@ import { html, render, $, $$, external, copyPageLink } from '../dom.js';
 import { renderSearchList } from '../list-search.js';
 import { moduleCosts, readModulePlan, writeModulePlan, planTotal } from '../../core/ship-module-plan.js';
 import { stratagemFields } from '../../core/search.js';
-import { L, T, lang, locale, plural } from '../../core/i18n.js';
+import { L, T, lang, count, plural } from '../../core/i18n.js';
 
-const count = value => value.toLocaleString(locale());
 // The game's names for the currencies (Common/Rare/Super Sample, Requisition Slips) with the wiki's icons.
 const CURRENCIES = [['common', L('일반 샘플', 'Common Samples')], ['rare', L('희귀 샘플', 'Rare Samples')], ['super', L('슈퍼 샘플', 'Super Samples')], ['requisition', L('요청 신청서', 'Requisition Slips')]];
 const ICON_IDS = { common: 'common-sample', rare: 'rare-sample', super: 'super-sample', requisition: 'requisition-slip' };

@@ -4,9 +4,8 @@
 // crosshair readout on hover, and the same numbers in the table under them.
 import { html, raw } from './dom.js';
 import { detailDisclosure } from './item-detail.js';
-import { L } from '../core/i18n.js';
+import { L, num } from '../core/i18n.js';
 import { tipLabel } from './tips.js';
-import { num } from '../core/explain.js';
 import { projectileBallistics } from '../data/ballistics.js';
 import { arcAt, dragOf, falloffAt, falloffThrough, farthestArc, MUZZLE_HEIGHT, speedAt, timeAt, trajectory } from '../core/ballistics.js';
 

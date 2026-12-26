@@ -1,18 +1,19 @@
 // Stratagem catalogue: filter, sort, detail sheet and side-by-side comparison.
 import { stratagems, stratagemById, categoryOf, isCarried, apBands, apBandOf, withVariant, variantOf } from '../../core/catalog.js';
 import { KINDS, kindOf, matchKinds, CHARGE_RANGE, chargeTop, filterStratagems } from '../../core/stratagem-filter.js';
-import { num, strongest } from '../../core/explain.js';
+import { strongest } from '../../core/attack-stats.js';
 import { shieldRecovery } from '../../core/defense.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
 import { html, raw, render, $, $$, icon, keycaps, external, reloadPrompt } from '../dom.js';
 import { blastFigure, blastCaption } from '../blast.js';
 import { ballisticsBlock } from '../ballistics-view.js';
 import { thrownReach } from '../../core/ballistics.js';
 import { recoilSimBlock } from '../recoil-sim.js';
-import { strikeSimBlock } from '../strike-sim.js';
+import { hasStrikeSim, strikeSimBlock } from '../strike-sim.js';
 import { compareSimsBlock } from '../compare-sims.js';
 import { modeIcon } from '../mode-icons.js';
 import { detailColumns, detailModeList, detailStatCell, rangeGrid, bindItemSheetActions, afterSheetClose, FEAR_SLOW_NOTE, FORCE_NOTE, durableNote, AP_NOTE, ERGONOMICS_LOW, ergonomicsNote, itemDetailToggle, itemVariantPanel, openItemPanel, openItemSheet, updateItemDetail } from '../item-detail.js';
+import { sortList } from '../list.js';
 import { createComparison, compareHead, compareControls, compareAction } from '../comparison.js';
 import { stratagemRanges, stratagemTurrets } from '../../data/game-catalog.js';
 import { supportProjectileRecords } from '../../data/support-records.js';
@@ -26,7 +27,7 @@ import { bindTips, tipLabel, heatSwapCaption, coolLabel } from '../tips.js';
 import { recoilStats, gameErgonomics } from '../recoil-shared.js';
 import { chip, placed, chipRow, lowErgonomicsChip } from '../chips.js';
 import { HOLE_CONDITIONS, HOLE_TAGS, stratagemHoleTier } from '../hole-tags.js';
-import { L, T, lang } from '../../core/i18n.js';
+import { L, T, lang, num } from '../../core/i18n.js';
 import { timingOf, modulesOn, setModulesOn, sentryLoadOf } from '../../core/modules.js';
 import { stratagemEffects } from '../../data/planet-stratagem-effects.js';
 import { stratagemStats } from '../../data/stratagem-stats.js';
@@ -186,12 +187,8 @@ function card(item) {
 }
 
 // --- Filtering -------------------------------------------------------------------
-function visibleItems() {
-  const allowed = state.p ? stratagems.filter(item => permitOf(item) === state.p) : stratagems;
-  let items = filterStratagems(state, allowed);
-  const sort = SORTS.find(item => item.id === state.sort);
-  if (sort?.value) items = [...items].sort((a, b) => (sort.value(b) ?? -1) - (sort.value(a) ?? -1));
-  return items;
+function visibleItems(allowed) {
+  return sortList(filterStratagems(state, allowed), SORTS, $('#arsenal-sort', root), state.sort);
 }
 
 function syncUrl() {
@@ -241,36 +238,28 @@ let drawnList = '';
 const listKey = () => JSON.stringify([state.c, state.ap, state.p, state.q, state.sort, state.mod]);
 function renderList() {
   drawnList = listKey();
-  const items = visibleItems();
-  // A sort that cannot reorder this list (no item here has the value, or all share one) is greyed out: among the
-  // expendables 'direct damage' left the order as it was.
-  for (const option of $('#arsenal-sort', root).options) {
-    const sort = SORTS.find(item => item.id === option.value);
-    option.disabled = Boolean(sort?.value) && new Set(items.map(item => sort.value(item) ?? -1)).size < 2;
-  }
-  // The type (permit) comes first: the categories under it count only its stratagems (user request 2026-11-27); a
-  // category with none of them stays, dimmed with 0, so the chips do not move (user decision 2026-12-08).
-  const catCounts = new Map();
-  let total = 0, catAll = 0;
-  for (const item of stratagems) {
-    if (state.p && permitOf(item) !== state.p) continue;
-    catAll++;
-    if (matchKinds(item, state.c)) total++;
-    for (const kind of KINDS) if (kind.test(item)) catCounts.set(kind.id, (catCounts.get(kind.id) || 0) + 1);
-  }
-  for (const chip of $$('[data-cat]', root)) {
-    const n = chip.dataset.cat ? (catCounts.get(chip.dataset.cat) || 0) : catAll;
-    chip.querySelector('.count').textContent = n;
-    chip.classList.toggle('is-empty', !n);
+  const allowed = state.p ? stratagems.filter(item => permitOf(item) === state.p) : stratagems;
+  const items = visibleItems(allowed);
+  const total = state.c.length ? allowed.filter(item => matchKinds(item, state.c)).length : allowed.length;
+  // Only a permit change affects category counts. Preserve empty chips so the
+  // controls don't move during search or when selecting a category.
+  const filters = $('#arsenal-browse', root);
+  if (filters.dataset.permitCounts !== state.p) {
+    filters.dataset.permitCounts = state.p;
+    for (const chip of $$('[data-cat]', root)) {
+      const kind = kindOf(chip.dataset.cat);
+      const n = kind ? allowed.filter(kind.test).length : allowed.length;
+      chip.querySelector('.count').textContent = n;
+      chip.classList.toggle('is-empty', !n);
+    }
   }
   $('#arsenal-count').innerHTML = html`<span>${state.ap === 'unknown' ? L('관통 미확인 · ', 'Unverified AP · ') : ''}${L(html`<b>${items.length}</b>개 표시 · 전체 ${total}개`, html`Showing <b>${items.length}</b> of ${total}`)}</span>`.toString();
-  render($('#arsenal-grid'), items.length ? items.map(card) : html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 스트라타젬이 없습니다', 'No matching stratagems')}</h3><p>${L('검색어를 줄이거나 필터를 해제해 보세요.', 'Try a shorter search or clear the filters.')}</p><button class="button" type="button" data-reset>${L('필터 초기화', 'Reset filters')}</button></div>`);
+  comparison.renderCards($('#arsenal-grid', root), items, card, html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 스트라타젬이 없습니다', 'No matching stratagems')}</h3><p>${L('검색어를 줄이거나 필터를 해제해 보세요.', 'Try a shorter search or clear the filters.')}</p><button class="button" type="button" data-reset>${L('필터 초기화', 'Reset filters')}</button></div>`);
   for (const chip of $$('[data-cat]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.cat ? state.c.includes(chip.dataset.cat) : !state.c.length));
   for (const chip of $$('[data-ap]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.ap === state.ap));
   for (const chip of $$('[data-permit]', root)) chip.setAttribute('aria-pressed', String(chip.dataset.permit === state.p));
   for (const chip of $$('[data-mod]', root)) chip.setAttribute('aria-pressed', String((chip.dataset.mod === 'on') === state.mod));
   $('[data-reset-inline]', root).hidden = !state.c.length && !state.ap && !state.p && !state.q && !state.sort;
-  comparison.renderTray();
 }
 
 
@@ -962,7 +951,7 @@ export function comparisonContent(items) {
         ${textRow(L('주의', 'Watch out'), item => item.warning)}
       </tbody>
     </table></div>
-    ${compareSimsBlock(items.map(item => ({ name: T(item.name), strike: item.id, recoil: `arsenal/${item.id}` })))}
+    ${compareSimsBlock(items.map(item => ({ name: T(item.name), strike: hasStrikeSim(item.id) ? item.id : null, recoil: `arsenal/${item.id}` })))}
     <p class="faint" style="font-size:12.5px">${L('한 줄의 수치를 모두 같은 기준으로 비교할 수 있을 때만 가장 좋은 값을 노란색으로 표시합니다. 시간은 짧은 쪽, 피해·관통·사거리는 높은 쪽입니다. 재사용 대기시간과 사용 횟수는 목록의 함선 모듈 설정을 따릅니다.', 'Yellow marks the best value only when the values in a row are directly comparable: the shortest time, or the highest damage, penetration and reach. Cooldown and uses follow the list\'s ship module setting.')}</p>
   </div>`;
 }

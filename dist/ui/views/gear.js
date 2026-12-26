@@ -15,9 +15,10 @@ import { attachmentParts, weaponAttachments } from '../../data/weapon-attachment
 import { quickMelee, bayonetWeapons } from '../../data/melee.js';
 import { weaponExperience } from '../../data/weapon-experience.js';
 import { apBandOf } from '../../core/ap-bands.js';
-import { search, personalNames, withWarbond } from '../../core/search.js';
+import { sortList } from '../list.js';
+import { indexedFields, search, personalNames, withWarbond } from '../../core/search.js';
 import { warbondSources } from '../../data/warbond-sources.js';
-import { num, strongest } from '../../core/explain.js';
+import { strongest } from '../../core/attack-stats.js';
 import { html, raw, render, $, $$, icon, badge, external, reloadPrompt } from '../dom.js';
 import { blastFigure, blastCaption } from '../blast.js';
 import { ballisticsBlock } from '../ballistics-view.js';
@@ -31,7 +32,7 @@ import { bindTips, tipLabel, heatSwapCaption, coolLabel } from '../tips.js';
 import { GROUPS, groupOf, typeName, weaponById, displayName, orderTypes, oneHanded, holeTier, HOLE_OUTER, HOLE_INNER, HOLE_CONDITIONS } from '../gear-shared.js';
 import { recoilStats, gameErgonomics } from '../recoil-shared.js';
 import { chip, placed, chipRow, lowErgonomicsChip } from '../chips.js';
-import { L, T, lang } from '../../core/i18n.js';
+import { L, T, lang, num } from '../../core/i18n.js';
 
 const DOT_ICON = { gas: 'gas', fire: 'fire', arc: 'arc', electric: 'arc' };
 const ELEMENTS = { fire: L('화상', 'Fire'), gas: L('가스', 'Gas'), arc: L('아크', 'Arc'), electric: L('아크', 'Arc') };
@@ -185,16 +186,17 @@ function card(w) {
 }
 
 // --- Browse ------------------------------------------------------------------------
-const typesOf = cat => orderTypes(new Set(personalWeapons.filter(w => w.category === cat).map(w => w.type)));
-const fields = w => withWarbond({ names: personalNames(w), text: [typeName(w.type), groupOf(w.category).name] }, warbondSources[`gear/${w.id}`]);
+const groups = new Map(GROUPS.map(({ id }) => {
+  const weapons = personalWeapons.filter(w => w.category === id);
+  return [id, { weapons, types: orderTypes(new Set(weapons.map(w => w.type))) }];
+}));
+const fields = indexedFields(w => withWarbond({ names: personalNames(w), text: [typeName(w.type), groupOf(w.category).name] }, warbondSources[`gear/${w.id}`]));
 
 function visibleItems() {
   // A search looks across every group, so "세열" finds the grenade from the rifle list.
-  let items = state.q ? personalWeapons : personalWeapons.filter(w => w.category === state.cat && (!state.type || w.type === state.type) && (!state.hand || oneHanded(w)) && (!state.hole || holeTier(w)));
-  items = search(items, state.q, fields);
-  const sort = SORTS.find(item => item.id === state.sort);
-  if (sort?.value) items = [...items].sort((a, b) => (sort.value(b) ?? -1) - (sort.value(a) ?? -1));
-  return items;
+  const items = state.q ? search(personalWeapons, state.q, fields)
+    : groups.get(state.cat).weapons.filter(w => (!state.type || w.type === state.type) && (!state.hand || oneHanded(w)) && (!state.hole || holeTier(w)));
+  return sortList(items, SORTS, $('#gear-sort', root), state.sort);
 }
 
 function syncUrl() {
@@ -202,22 +204,28 @@ function syncUrl() {
   ctx.replace({ view: 'gear', id: state.detail, query: { ...query, m: state.detail ? state.variant : '', full: state.expanded ? '1' : '' } });
 }
 
+// Opening a detail or a comparison keeps the same filters and the same grid.
+let drawnList = '';
 function renderBrowse() {
+  const key = JSON.stringify([state.cat, state.type, state.hand, state.hole, state.q, state.sort]);
+  if (key === drawnList) return;
+  drawnList = key;
   const items = visibleItems();
-  // A sort that cannot reorder this list (no item here has the value, or all share one) is greyed out: the throwables
-  // have no fire rate.
-  for (const option of $('#gear-sort', root).options) {
-    const sort = SORTS.find(item => item.id === option.value);
-    option.disabled = Boolean(sort?.value) && new Set(items.map(item => sort.value(item) ?? -1)).size < 2;
-  }
   for (const button of $$('[data-cat]', root)) button.setAttribute('aria-pressed', String(!state.q && button.dataset.cat === state.cat));
-  const types = typesOf(state.cat);
+  const group = groups.get(state.cat);
+  const total = group.weapons.length;
+  $('#gear-types', root).hidden = Boolean(state.q) || group.types.length < 2;
+  if (!state.q) renderTypes(group);
+  $('#gear-count', root).innerHTML = html`<span>${L(html`<b>${items.length}</b>개 표시${state.q ? ' · 모든 분류에서 검색' : ` · ${groupOf(state.cat).name} ${total}개`}`, html`Showing <b>${items.length}</b>${state.q ? ' · searching every group' : ` of ${total} ${groupOf(state.cat).name.toLowerCase()}`}`)}</span>`.toString();
+  comparison.renderCards($('#gear-grid', root), items, card, html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 장비가 없습니다', 'No matching gear')}</h3><p>${L('검색어를 줄이거나 분류를 바꿔 보세요.', 'Try a shorter search or another group.')}</p></div>`);
+}
+
+function renderTypes({ types, weapons }) {
   // Count each type, one-handed, and bug-hole chip in a single pass over the active group.
-  const inCat = personalWeapons.filter(w => w.category === state.cat);
   let showHandAll = true, hasHand = false, showHoleAll = true, hasHole = false;
   let handCount = 0, holeCount = 0;
   const typeCounts = new Map();
-  for (const w of inCat) {
+  for (const w of weapons) {
     const isHand = oneHanded(w);
     const isHole = Boolean(holeTier(w));
     if (isHand) hasHand = true; else showHandAll = false;
@@ -230,10 +238,6 @@ function renderBrowse() {
   const showHole = hasHole && !showHoleAll;
   const typeCount = type => typeCounts.get(type) || 0;
   render($('#gear-types', root), types.length > 1 ? html`<button class="chip" type="button" data-type="" aria-pressed="${!state.type}">${L('전체', 'All')}</button>${types.map(type => html`<button class="chip ${typeCount(type) ? '' : 'is-empty'}" type="button" data-type="${type}" aria-pressed="${state.type === type}">${typeName(type)} <span class="count">${typeCount(type)}</span></button>`)}${showHand ? html`<button class="chip chip-hand ${handCount ? '' : 'is-empty'}" type="button" data-hand aria-pressed="${state.hand}" title="${L('달리면서 쏘거나 방패, 임무 물건을 든 채 쓸 수 있는 무기', 'Weapons you can fire while jogging or while holding a shield or mission item')}">${L('한손 무기만', 'One-handed only')} <span class="count">${handCount}</span></button>` : ''}${showHole ? html`<button class="chip chip-hole ${holeCount ? '' : 'is-empty'}" type="button" data-hole aria-pressed="${state.hole}" title="${L('버그 구멍을 닫을 수 있는 무기(굴 밖에서도 닫히는 것과 굴 안쪽에 넣어야 하는 것)', 'Weapons that can close bug holes (from outside, or only from inside the hole)')}">${L('굴 파괴 가능', 'Closes bug holes')} <span class="count">${holeCount}</span></button>` : ''}` : '');
-  $('#gear-types', root).hidden = Boolean(state.q) || types.length < 2;
-  const total = inCat.length;
-  $('#gear-count', root).innerHTML = html`<span>${L(html`<b>${items.length}</b>개 표시${state.q ? ' · 모든 분류에서 검색' : ` · ${groupOf(state.cat).name} ${total}개`}`, html`Showing <b>${items.length}</b>${state.q ? ' · searching every group' : ` of ${total} ${groupOf(state.cat).name.toLowerCase()}`}`)}</span>`.toString();
-  render($('#gear-grid', root), items.length ? items.map(card) : html`<div class="empty" style="grid-column:1/-1"><h3>${L('맞는 장비가 없습니다', 'No matching gear')}</h3><p>${L('검색어를 줄이거나 분류를 바꿔 보세요.', 'Try a shorter search or another group.')}</p></div>`);
 }
 
 // --- Detail sheet ------------------------------------------------------------------
@@ -1022,12 +1026,13 @@ function showTab() {
 }
 
 export function mount(container, context) {
+  drawnList = '';
   detailGen++;
   root = container; ctx = context;
   bindTips();
   // A fresh visit has no open detail; leaving through a link skips the close handler that clears it.
   Object.assign(state, { detail: null, variant: '', expanded: false, panelSnapshot: null });
-  const count = id => personalWeapons.filter(w => w.category === id).length;
+  const count = id => groups.get(id).weapons.length;
   LEDES.browse = L('주 무기, 보조 무기, 투척 무기의 피해와 관통, 탄약 같은 수치를 한눈에 비교해 보세요. 카드를 누르면 자세한 수치와 그 기준이 열립니다.', 'Compare the damage, penetration, ammo and other numbers of primaries, secondaries and throwables at a glance. Open a card for the detailed numbers and what they are based on.');
   render(root, html`<div class="page-head gear-head"><div><div class="eyebrow">Armory</div>
     <h1 class="sr-only">${L('장비', 'Gear')}</h1>
@@ -1096,7 +1101,7 @@ export function update(route) {
       cat: GROUPS.some(group => group.id === q.cat) ? q.cat : 'primary',
       q: q.q || '', sort: SORTS.some(sort => sort.id === q.sort) ? q.sort : '', hand: q.h === '1', hole: q.bh === '1',
     });
-    state.type = typesOf(state.cat).includes(q.type) ? q.type : '';
+    state.type = groups.get(state.cat).types.includes(q.type) ? q.type : '';
     $('#gear-q', root).value = state.q;
     $('#gear-sort', root).value = state.sort;
   } else {

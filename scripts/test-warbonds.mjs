@@ -11,6 +11,7 @@ import { parseBoosters, parseTitles, parseBoards, BOARD_KINDS } from './fetch-na
 import { warbonds, warbondTiers, warbondBoard, warbondDiscrepancies, warbondLinks, latestWarbondId } from '../dist/data/warbonds.js';
 import { warbondImages } from '../dist/data/warbond-images.js';
 import { warbondItemImages, warbondItemImagesMissing } from '../dist/data/warbond-item-images.js';
+import { rewardImages } from '../dist/data/warbond-rewards.js';
 import { weaponImages } from '../dist/data/weapon-images.js';
 import { boosters } from '../dist/data/boosters.js';
 import { wikiIcons } from '../dist/data/wiki-icons.js';
@@ -284,17 +285,11 @@ for (const candidate of (bannerImg.match(/srcset="([^"]+)"/)?.[1] || '').split('
   await access(new URL(`dist/${src.slice(2)}`, root)); checks++;
 }
 // Missing either image must leave a usable single-image banner without a partial srcset.
-try {
-  delete warbondBannerImages[latestWarbondId];
-  const fallback = String(latestBanner());
+{
+  const fallback = String(latestBanner({ large: null }));
   ok(fallback.includes(`src="${smallBanner.src}"`) && fallback.includes('is-small') && !fallback.includes('srcset='), 'small-only banner fallback');
-  warbondBannerImages[latestWarbondId] = banner;
-  delete warbondImages[latestWarbondId];
-  const largeOnly = String(latestBanner());
+  const largeOnly = String(latestBanner({ small: null }));
   ok(largeOnly.includes(`src="${banner.src}"`) && !largeOnly.includes('srcset='), 'large-only banner fallback');
-} finally {
-  warbondBannerImages[latestWarbondId] = banner;
-  warbondImages[latestWarbondId] = smallBanner;
 }
 const ctas = [...bannerHtml.matchAll(/<button class="button primary wb-latest-cta"[^>]*data-open="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
 ok(ctas.length === 1 && ctas[0][1] === latestWarbondId && ctas[0][2].includes('페이지별 목록 보기'), 'one "view pages" button opens the same detail route as the cards');
@@ -395,12 +390,12 @@ const tilesOf = text => [...text.matchAll(/<li class="wb-tile"([^>]*)>([\s\S]*?)
 const svgFixture = '__SVG rendering fixture__';
 try {
   for (const [kind, src] of [['title', './assets/warbond-items/rookie-title-icon.svg'], ['stratagem', './assets/stratagems/apex-stratagem-icon.svg']]) {
-    warbondItemImages[svgFixture] = { src, width: 512, height: 512 };
+    rewardImages[svgFixture] = { src, width: 512, height: 512 };
     const text = String(tile({ name: 'SVG', image: svgFixture, kind, cost: 20, costStatus: 'confirmed', col: 1, row: 1, colspan: 1, rowspan: 1 }, warbonds[0].id));
     ok(text.includes(`<img class="wb-tile-img" src="${src}"`) && text.includes('width="512" height="512"') && !text.includes('data-no-image'), `${kind}: shared/dedicated SVG renders as an image even when intrinsic size exceeds the tile`);
   }
 } finally {
-  delete warbondItemImages[svgFixture];
+  delete rewardImages[svgFixture];
 }
 for (const warbond of warbonds) for (const p of warbond.pages) {
   const text = String(pageBlock(p, warbond));

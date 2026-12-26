@@ -1,17 +1,17 @@
 // Warbond guide: one release-ordered grid, with a warbond sheet and an optional
 // item detail alongside it (or in its place on narrow screens).
 //   #/warbonds[/<warbond>]?t=<tier>&q=<name>&sort=<order>&item=<gear|arsenal|armor>/<id>&m=<mode>
-// The heavy detail sheet (weapon/armor/stratagem lookups and item thumbnails) lives
+// The reward board (names, links and item thumbnails) lives
 // in warbond-sheet.js and is loaded on demand when a warbond card is hovered or opened.
 import { currencyIcons } from '../../data/currency-icons.js';
 import { storeTabs, markTile } from '../store-tabs.js';
 import { warbonds, warbondTiers, latestWarbondId } from '../../data/warbond-list.js';
-import { warbondImages } from '../../data/warbond-images.js';
-import { warbondBannerImages } from '../../data/warbond-banner-images.js';
+import { warbondImages, warbondBannerImages } from '../../data/warbond-covers.js';
 import { formatRoute } from '../../core/route.js';
 import { collabKeywords, scorer } from '../../core/search.js';
-import { html, render, $, $$, badge, icon, reloadPrompt } from '../dom.js';
-import { L, T, lang, locale, plural } from '../../core/i18n.js';
+import { renderItems } from '../list.js';
+import { html, render, $, $$, badge, icon, reloadPrompt, canPrefetch } from '../dom.js';
+import { L, T, lang, count, plural } from '../../core/i18n.js';
 // The tile's gear detail (warbond-item.js) loads when a tile is opened: it imports warbond-sheet.js, which this tab
 // loads on demand (a static import here loaded the weapon data and tile images with the tab; 2026-12-08).
 
@@ -31,7 +31,6 @@ export function preloadWarbondSheet() {
 }
 
 const unconfirmedText = () => L('미확인', 'Unconfirmed');
-const count = value => value.toLocaleString(locale());
 const tierName = id => warbondTiers.find(tier => tier.id === id)?.name || id;
 const sc = value => value == null ? unconfirmedText() : value === 0 ? L('무료', 'Free') : html`${count(value)}<small> SC</small>`;
 
@@ -68,11 +67,9 @@ function card(warbond) {
 // Layout: the cover as a full-width strip (cropped top/bottom), then one row with the name on
 // the left and the "view pages" button on the right. The up to 2048 px cover exists only for the
 // latest warbond; without it the small cover is shown at its own size (never upscaled).
-export function latestBanner() {
+export function latestBanner({ large = warbondBannerImages[latestWarbondId], small = warbondImages[latestWarbondId] } = {}) {
   const warbond = warbonds.find(item => item.id === latestWarbondId);
   if (!warbond) return '';
-  const large = warbondBannerImages[warbond.id];
-  const small = warbondImages[warbond.id];
   const image = large || small;
   const responsive = small && large && small.width < large.width
     ? html`srcset="${small.src} ${small.width}w, ${large.src} ${large.width}w" sizes="(min-width: 1280px) 1240px, 100vw"` : '';
@@ -100,20 +97,27 @@ function matchingBonds(q) {
 }
 
 // Keep ties stable and place unknown prices, totals and dates last in either direction.
-export function listContent(tier = '', q = '', sort = '', matches = matchingBonds(q)) {
+function sortedBonds(matches, tier, sort) {
   const [, , field, direction] = SORTS.find(([id]) => id === sort) || SORTS[0];
-  const items = matches.filter(item => !tier || item.tier === tier).sort((a, b) => {
+  return matches.filter(item => !tier || item.tier === tier).sort((a, b) => {
     const x = a[field], y = b[field];
     if (x == null || y == null) return Number(x == null) - Number(y == null);
     return x === y ? 0 : x > y ? direction : -direction;
   });
-  if (!items.length) return html`<p class="empty">${L('조건에 맞는 전쟁 채권이 없습니다. 검색어나 등급을 바꿔 보세요.', 'No matching warbonds. Try another name or tier.')}</p>`;
-  return html`<div class="grid wb-grid">${items.map(card)}</div>`;
+}
+
+const grid = body => html`<div class="grid wb-grid" id="wb-list">${body}</div>`;
+const empty = html`<p class="empty" style="grid-column:1/-1">${L('조건에 맞는 전쟁 채권이 없습니다. 검색어나 등급을 바꿔 보세요.', 'No matching warbonds. Try another name or tier.')}</p>`;
+
+export function listContent(tier = '', q = '', sort = '') {
+  const items = sortedBonds(matchingBonds(q), tier, sort);
+  return grid(items.length ? items.map(card) : empty);
 }
 
 function renderList() {
   const matches = matchingBonds(state.q);
-  render($('#wb-list', root), listContent(state.tier, state.q, state.sort, matches));
+  const items = sortedBonds(matches, state.tier, state.sort);
+  renderItems($('#wb-list', root), items, card, { empty });
   for (const chip of $$('[data-tier-filter]', root)) {
     const tier = chip.dataset.tierFilter;
     const count = tier ? matches.filter(item => item.tier === tier).length : matches.length;
@@ -121,7 +125,7 @@ function renderList() {
     chip.classList.toggle('is-empty', !count);
     $('.count', chip).textContent = count;
   }
-  const n = matches.filter(item => !state.tier || item.tier === state.tier).length;
+  const n = items.length;
   $('#wb-count', root).textContent = L(`${n}종 표시`, `${n} ${plural(n, 'warbond')}`);
   const input = $('#wb-q', root);
   if (input.value !== state.q) input.value = state.q;
@@ -174,7 +178,7 @@ function applyDetailRoute(id, route, mod) {
   const value = ref ? `${ref.view}/${ref.id}` : null;
   // Stratagem modes are checked here; weapon modes live in personal-profiles (100 KB, loaded with the
   // gear view), and weaponDetail falls back to the first mode for an unknown id.
-  const mode = ref?.view === 'arsenal' ? (ref.target.variants?.some(v => v.id === route.query.m) ? route.query.m : '')
+  const mode = ref?.view === 'arsenal' ? (ref.modes?.includes(route.query.m) ? route.query.m : '')
     : ref?.view === 'gear' && /^[a-z0-9-]+$/.test(route.query.m || '') ? route.query.m : '';
   if (value !== state.item || mode !== state.mode) showItem(value, mode, mod);
   // f=<page>-<n>: mark that tile (from the search) once the sheet has rendered.
@@ -304,9 +308,11 @@ export function mount(container, context) {
       </div>
       <div class="store-count"><span id="wb-count" role="status"></span><button type="button" class="link" data-wb-reset>${L('필터 초기화', 'Reset filters')}</button></div>
     </div>
-    <div id="wb-list"></div>`);
+    ${grid()}`);
   // Warm the detail sheet module when a visitor points at or focuses any warbond card.
-  const warm = event => { if (event.target.closest?.('[data-open]')) preloadWarbondSheet().catch(() => {}); };
+  const warm = event => {
+    if (!sheetPromise && event.target.closest?.('[data-open]') && canPrefetch()) preloadWarbondSheet().catch(() => {});
+  };
   root.addEventListener('pointerenter', warm, { capture: true, passive: true });
   root.addEventListener('focusin', warm, { passive: true });
   root.addEventListener('input', event => {

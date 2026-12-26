@@ -30,6 +30,14 @@ export const L = (ko, en) => (lang === 'en' ? en : ko);
 export const T = value => (lang === 'en' && typeof value === 'string' ? dictionary.get(value) ?? value : value);
 export const locale = () => (lang === 'en' ? 'en-US' : 'ko-KR');
 
+// Reuse each locale's formatter across cards and details. Counts keep the
+// browser's default precision, while combat stats use at most two decimals.
+const counts = {}, stats = {};
+export const count = value => (counts[lang] ??= new Intl.NumberFormat(locale())).format(value);
+export const num = value => Number.isFinite(value)
+  ? (stats[lang] ??= new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 })).format(value)
+  : L('미확인', 'Unverified');
+
 /** English plural for a counted noun: plural(1, 'shot') → 'shot', plural(3, 'shot') → 'shots'. */
 export const plural = (count, one, many = `${one}s`) => (count === 1 ? one : many);
 

@@ -44,6 +44,10 @@ export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export function render(root, content) { root.innerHTML = piece(content); }
 
+// Only speculative requests respect this hint. An explicit open always loads the view.
+export const canPrefetch = (connection = globalThis.navigator?.connection) =>
+  !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType);
+
 // All shareable screens keep their selection in the current URL.
 export async function copyPageLink(toast, message) {
   try {

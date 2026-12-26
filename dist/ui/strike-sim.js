@@ -31,6 +31,8 @@
 // no controls of its own; the comparison plays every one of its simulations on one clock (syncStrikeSims) and their
 // maps share the smallest scale among them, so their sizes compare.
 import { strikeSim } from '../data/strike-sim.js';
+import { syncStrikeSims } from './strike-clock.js';
+export { syncStrikeSims };
 import { orbitals, eagles, buzzards } from '../data/data-offense.js';
 import { L, T } from '../core/i18n.js';
 import { raw } from './dom.js';
@@ -502,15 +504,6 @@ class StrikeSim extends Base {
 if (globalThis.customElements && !customElements.get('strike-sim')) customElements.define('strike-sim', StrikeSim);
 
 export const hasStrikeSim = id => !!strikeSim[id];
-
-// One clock for the simulations of a comparison (compare-sims.js): from the stratagems' landing to the last one's end.
-// restart: a new random layout for each and back to the start; else every map shows its end. Returns the end (s).
-export function syncStrikeSims(sims, restart = false) {
-  if (restart) for (const sim of sims) { sim.seed++; sim.select(); }
-  const end = Math.max(...sims.map(sim => sim.ownEnd));
-  for (const sim of sims) { sim.tS = 0; sim.tEnd = end; sim.range.min = 0; sim.range.max = end; sim.setTime(restart ? 0 : end); }
-  return end;
-}
 
 // The simulation for an orbital, Eagle or Buzzard stratagem as a disclosure of its own after the blast radius, closed at first
 // on the panel; on full screen an open section like the others. '' when the stratagem has no inputs.

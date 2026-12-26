@@ -3,13 +3,14 @@ import { structures, missionHellbombSites, missionHellbombNotes, demolitionProfi
 import { pickerStructureImages } from '../../data/structure-images.js';
 import { structureObjectives } from '../../data/structure-objectives.js';
 import { structureRenders, structureThumbs, poiRenders } from '../../data/structure-renders.js';
-import { stratagemIcons } from '../../data/stratagem-icons.js';
+import { stratagemIcons } from '../../data/stratagem-icon-paths.js';
 import { structureSpawns } from '../../data/game-catalog.js';
 import { stratagems, stratagemById, categories, categoryOf } from '../../core/catalog.js';
 import { solveDemolition, structureOverview, forceRange, hitCountOf } from '../../core/demolition.js';
 import { gearProfiles, HIT_KINDS } from '../../core/gear-demolition.js';
 import { stratagemStats } from '../../data/stratagem-stats.js';
-import { search, stratagemFields, withWarbond, personalNames } from '../../core/search.js';
+import { indexedFields, search, stratagemFields, withWarbond, personalNames } from '../../core/search.js';
+import { markCurrent, renderItems } from '../list.js';
 import { warbondSources } from '../../data/warbond-sources.js';
 import { personalWeapons } from '../../data/personal-weapons.js';
 import { weaponImages } from '../../data/weapon-images.js';
@@ -338,13 +339,8 @@ function structureResults(structure) {
 }
 
 // Grouped by the stratagem type, offensive, defensive, supply, mission (user request 2026-11-27).
-const PERMIT_GROUPS = [['offensive', L('공격', 'Offensive')], ['defensive', L('방어', 'Defensive')], ['supply', L('보급', 'Supply')], ['mission', L('임무', 'Mission')]];
-function weaponTiles(list) {
-  return PERMIT_GROUPS.map(([id, name]) => {
-    const items = list.filter(item => stratagemStats[item.id]?.permit === id);
-    return items.length ? html`<div><div class="picker-group" style="padding:0 0 6px">${name}</div><div class="tile-grid">${items.map(item => html`<button class="tile" type="button" data-weapon="${item.id}" aria-current="${item.id === state.weapon}">${weaponIcon(item.id, 40)}<span><b>${item.name}</b><small class="faint">${categoryOf(item.category).name}</small></span></button>`)}</div></div>` : '';
-  });
-}
+const PERMIT_GROUPS = [['offensive', L('공격', 'Offensive')], ['defensive', L('방어', 'Defensive')], ['supply', L('보급', 'Supply')], ['mission', L('임무', 'Mission')]].map(([id, name]) => ({ id, name }));
+const weaponTile = item => html`<button class="tile" type="button" data-weapon="${item.id}" aria-current="${item.id === state.weapon}">${weaponIcon(item.id, 40)}<span><b>${item.name}</b><small class="faint">${categoryOf(item.category).name}</small></span></button>`;
 
 // What the result header shows for a stratagem or a piece of gear.
 const stratagemHead = weapon => ({ name: weapon.name, icon: weaponIcon(weapon.id, 44), href: `#/arsenal/${weapon.id}`, link: L('도감에서 보기', 'Open in Stratagems'), source: weapon.source });
@@ -414,19 +410,37 @@ function resultCard(row, profile, mode) {
   </article>`;
 }
 
-function gearTiles(list) {
-  return GROUPS.map(group => {
-    const items = list.filter(w => w.category === group.id);
-    return items.length ? html`<div><div class="picker-group" style="padding:0 0 6px">${group.name}</div><div class="tile-grid">${items.map(w => html`<button class="tile" type="button" data-gear="${w.id}" aria-current="${w.id === state.gear}" aria-label="${displayName(w)}${w.code ? ` ${w.code}` : ''} · ${typeName(w.type)}">${gearIcon(w)}<span><b>${displayName(w)}</b><small class="faint">${typeName(w.type)}</small></span></button>`)}</div></div>` : '';
-  });
-}
+const gearTile = w => html`<button class="tile" type="button" data-gear="${w.id}" aria-current="${w.id === state.gear}" aria-label="${displayName(w)}${w.code ? ` ${w.code}` : ''} · ${typeName(w.type)}">${gearIcon(w)}<span><b>${displayName(w)}</b><small class="faint">${typeName(w.type)}</small></span></button>`;
 
-function structureTiles(list) {
-  return [...new Set(list.map(item => item.faction))].map(faction => html`<div>
-    <div class="picker-group" data-faction="${faction}" style="padding:0 0 6px">${faction}</div>
-    <div class="tile-grid structure-tiles">${list.filter(item => item.faction === faction).map(item =>
-      html`<button class="tile" type="button" data-structure="${item.id}" aria-current="${item.id === state.structure}">${structureImage(item)}<span><b>${item.name}</b><small class="faint">${item.routes.every(route => route.healthOnly) ? L('체력', 'Health') : html`${L('철거력', 'Force')} ${item.routes.map((route, i) => html`${i ? ' / ' : ''}${route.explosiveOnly ? blastIcon(L('폭발로만', 'Explosions only')) : ''}${thresholdText(route)}`)}${item.health ? L(' · 체력', ' · health') : ''}`}</small></span>${missionHellbombSites.has(item.id) ? hellbombMark() : ''}</button>`)}</div>
-  </div>`);
+const structureTile = item => html`<button class="tile" type="button" data-structure="${item.id}" aria-current="${item.id === state.structure}">${structureImage(item)}<span><b>${item.name}</b><small class="faint">${healthOnly(item) ? L('체력', 'Health') : html`${L('철거력', 'Force')} ${item.routes.map((route, i) => html`${i ? ' / ' : ''}${route.explosiveOnly ? blastIcon(L('폭발로만', 'Explosions only')) : ''}${thresholdText(route)}`)}${item.health ? L(' · 체력', ' · health') : ''}`}</small></span>${missionHellbombSites.has(item.id) ? hellbombMark() : ''}</button>`;
+
+// Keep the search ranking within each group. Structures also order factions
+// by the first match, while weapons and gear keep their usual category order.
+const factions = new Map(structures.map(({ faction }) => [faction, { id: faction, name: faction }]));
+function renderTiles(container, picker, matches, selected) {
+  const grouped = new Map();
+  for (const item of matches) {
+    const id = picker.group(item);
+    if (!grouped.has(id)) grouped.set(id, []);
+    grouped.get(id).push(item);
+  }
+  const sections = picker.order ? picker.order.filter(group => grouped.has(group.id))
+    : [...grouped.keys()].map(id => factions.get(id));
+  const structure = picker === pickers.structure;
+  const section = ({ id, name }, tiles) => html`<div>
+    <div class="picker-group" ${structure ? html`data-faction="${id}"` : ''} style="padding:0 0 6px">${name}</div>
+    <div class="tile-grid${structure ? ' structure-tiles' : ''}">${tiles}</div>
+  </div>`;
+  if (!container.ownerDocument) {
+    render(container, sections.map(group => section(group, grouped.get(group.id).map(picker.tile))));
+    return;
+  }
+  renderItems(container, sections, group => section(group));
+  const current = (node, item) => node.getAttribute('aria-current') === String(item.id === selected);
+  sections.forEach(({ id }, i) => {
+    const grid = $('.tile-grid', container.children[i]);
+    renderItems(grid, grouped.get(id), picker.tile, { current });
+  });
 }
 
 const structureFields = item => ({
@@ -435,23 +449,28 @@ const structureFields = item => ({
   text: [item.faction, T(item.faction)],
 });
 const pickers = {
-  structure: { items: structures, fields: structureFields, tiles: structureTiles, list: 'demo-structures', input: 'demo-structure-q',
+  structure: { items: structures, fields: indexedFields(structureFields), tile: structureTile, group: item => item.faction,
+    list: 'demo-structures', input: 'demo-structure-q',
     hint: L('시설명, 임무 또는 진영 검색', 'Search structures, missions or factions') },
-  gear: { items: personalWeapons, fields: gearFields, tiles: gearTiles, list: 'demo-gear', input: 'demo-gear-q',
+  gear: { items: personalWeapons, fields: indexedFields(gearFields), tile: gearTile, group: item => item.category, order: GROUPS,
+    list: 'demo-gear', input: 'demo-gear-q',
     hint: L('장비 검색 (예: 테르밋, 이럽터)', 'Search gear (e.g. Thermite, Eruptor)') },
-  weapon: { items: armed, fields: armedFields, tiles: weaponTiles, list: 'demo-weapons', input: 'demo-q',
+  weapon: { items: armed, fields: indexedFields(armedFields), tile: weaponTile, group: item => stratagemStats[item.id]?.permit, order: PERMIT_GROUPS,
+    list: 'demo-weapons', input: 'demo-q',
     hint: L('스트라타젬 검색 (예: 500, 지옥폭탄)', 'Search stratagems (e.g. 500, Hellbomb)') },
 };
 
 function filterPicker() {
-  const { items, fields, tiles, list } = pickers[state.by];
+  const picker = pickers[state.by];
+  const { items, fields, list } = picker;
   const query = state.queries[state.by];
   const matches = search(items, query, fields);
   const selected = state[state.by];
   const count = matches.length;
   $('#demo-count', root).textContent = query ? L(`${items.length}개 중 ${count}개`, `${count} of ${items.length}`) : '';
-  render($('#' + list, root), count ? tiles(matches)
-    : html`<p class="empty">${L('검색 결과가 없습니다. 검색어를 바꿔 보세요.', 'No results. Try another search.')}</p>`);
+  const container = $('#' + list, root);
+  if (count) renderTiles(container, picker, matches, selected);
+  else render(container, html`<p class="empty">${L('검색 결과가 없습니다. 검색어를 바꿔 보세요.', 'No results. Try another search.')}</p>`);
   // Do not show the previous verdict below an unrelated search (or an empty list).
   $('#demo-result', root).hidden = !count || Boolean(selected && !matches.some(item => item.id === selected));
 }
@@ -470,19 +489,10 @@ function resultContent() {
   return weapon ? weaponResults(stratagemHead(weapon), demolitionProfiles[weapon.id]) : html`<div class="empty"><h3>${L('스트라타젬을 골라 주세요', 'Pick a stratagem')}</h3><p>${L(`시설 ${structures.length}곳 각각에 대해 철거 가능 여부와 방법을 보여 드립니다.`, `See whether and how it destroys each of the ${structures.length} structures.`)}</p></div>`;
 }
 
-function syncSelection() {
-  const [attr, current] = state.by === 'structure' ? ['data-structure', state.structure]
-    : state.by === 'gear' ? ['data-gear', state.gear] : ['data-weapon', state.weapon];
-  for (const tile of $$(`[${attr}]`, root)) {
-    const active = tile.getAttribute(attr) === current;
-    if (active) tile.setAttribute('aria-current', 'true');
-    else tile.removeAttribute('aria-current');
-  }
-}
 
 function renderResult() {
   if (renderedBy !== state.by) { renderView(); return; }
-  syncSelection();
+  markCurrent(root, 'data-' + state.by, state[state.by]);
   const result = $('#demo-result', root);
   if (result) {
     result.hidden = Boolean(state.queries[state.by] && !$('.tile[aria-current="true"]', root));
