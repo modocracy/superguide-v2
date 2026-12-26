@@ -74,14 +74,15 @@ export function viewDataSources() {
   }
   const portraits = images(pickerEnemyImages, (entry, id) => ({ ...image(entry), gallery: renderGallery[id]?.length ? true : undefined }));
   const covers = images(warbondImages, entry => ({ ...image(entry), source: entry.source }));
-  const paths = entries => images(entries, ({ src }) => ({ src }));
+  // Wiki icons also need the attribution link shown in the stratagem detail.
+  const icons = images(stratagemIcons, ({ src, source }) => ({ src, source }));
   const weapons = personalWeapons.map(({ id, category, name, en, code, aliases }) => ({ id, category, name, en, code, aliases }));
   const targets = new Set(outposts.flatMap(item => item.items.map(row => row.to)).filter(Boolean));
   return [
     ['outpost-targets.js', source({ outpostTargets: Object.fromEntries([...targets].map(to => [to, outpostTarget(to)])) })],
     ['enemy-portraits.js', source({ pickerEnemyImages: portraits })],
-    ['stratagem-icon-paths.js', source({ stratagemIcons: paths(stratagemIcons) })],
-    ['planet-thumbnails.js', source({ biomeImages: images(biomeImages), hazardImages: paths(hazardImages) })],
+    ['stratagem-icon-paths.js', source({ stratagemIcons: icons })],
+    ['planet-thumbnails.js', source({ biomeImages: images(biomeImages), hazardImages: images(hazardImages, ({ src }) => ({ src })) })],
     ['warbond-covers.js', source({ warbondImages: covers, warbondBannerImages: images(warbondBannerImages) })],
     ['weapon-list.js', source({ weaponList: weapons })],
     ['warbond-rewards.js', source(rewardData())],
