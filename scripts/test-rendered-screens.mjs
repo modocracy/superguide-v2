@@ -250,7 +250,8 @@ await visit('demolition');
   const demo = await import('../dist/ui/views/demolition.js');
   const fields = {};
   const input = id => fields[id] ??= { value: '', addEventListener(type, fn) { this[type] = fn; } };
-  const root = { addEventListener() {}, querySelector: input, querySelectorAll: () => [] };
+  const root = { addEventListener(type, fn) { this[type] = fn; }, querySelector: input, querySelectorAll: () => [] };
+  const click = dataset => root.click({ target: { closest: () => ({ dataset }) } });
   globalThis.document.addEventListener = () => {};
   const frame = globalThis.requestAnimationFrame;
   globalThis.requestAnimationFrame = () => {};
@@ -286,6 +287,37 @@ await visit('demolition');
       assert.ok(input(selector).innerHTML.includes(target), by + ' query restores filtered tiles');
       check('demolition/' + by, input('#demo-body').innerHTML);
     }
+    // Gear and stratagem modes can have unrelated IDs or share one like "charged".
+    // Switching lookups must not silently change the verdict or the link to it.
+    demo.update({ query: { w: 'epoch', m: 'charged', q: 'Epoch' } });
+    click({ by: 'gear' });
+    input('#demo-gear-q').input({ target: { value: 'Halt' } });
+    click({ gear: 'halt' });
+    click({ modePick: 'stun' });
+    click({ by: 'weapon' });
+    assert.equal(last.w, 'epoch');
+    assert.equal(last.q, 'Epoch');
+    assert.equal(last.m, 'charged');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="charged" aria-pressed="true"/);
+    click({ by: 'structure' });
+    assert.equal(last.m, undefined);
+    click({ by: 'gear' });
+    assert.equal(last.g, 'halt');
+    assert.equal(last.q, 'Halt');
+    assert.equal(last.m, 'stun');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="stun" aria-pressed="true"/);
+    demo.update({ query: { g: 'halt', m: 'charged', q: 'Halt' } });
+    assert.equal(last.g, 'halt');
+    assert.equal(last.q, 'Halt');
+    assert.ok(!last.m, 'strip an unsupported mode from a copied URL');
+    assert.match(result.innerHTML, /data-mode-pick="flechette" aria-pressed="true"/);
+    input('#demo-gear-q').input({ target: { value: '' } });
+    click({ gear: 'purifier' });
+    click({ by: 'weapon' });
+    assert.equal(last.m, 'charged');
+    click({ by: 'gear' });
+    assert.ok(!last.m, 'changing the selected gear resets just that mode');
+    assert.match(input('#demo-body').innerHTML, /data-mode-pick="uncharged" aria-pressed="true"/);
   } finally {
     if (frame) globalThis.requestAnimationFrame = frame; else delete globalThis.requestAnimationFrame;
   }

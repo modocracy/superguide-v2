@@ -101,6 +101,29 @@ async page => {
       await entry.locator('..').locator('[data-lo-delete]').click();
       await at('[data-lo-restore]').click();
       expect(await entry.isVisible(), 'undo deletion');
+
+      // A stratagem pick opens the next slot automatically. Closing early with
+      // Back, or leaving through search and coming back, must keep prior picks.
+      async function pick(slot, code, id) {
+        await at('[data-slot="st' + slot + '"]').click();
+        await at('#lo-q').fill(code);
+        await at('#sheet [data-choose="' + id + '"]').click();
+        await at('#sheet [data-pick-slot="st' + (slot + 1) + '"][aria-current="true"]').waitFor();
+      }
+      await pick(0, 'MG-43', 'machine-gun');
+      await tab.goBack();
+      await at('#sheet[open]').waitFor({ state: 'hidden' });
+      expect(query().get('st') === 'machine-gun,,,', 'Back keeps a partial loadout');
+      await pick(1, 'AC-8', 'autocannon');
+      await jump('Planets');
+      await at('[data-planet-tab]').first().waitFor();
+      await tab.goBack();
+      await at('#lo-save-name').waitFor();
+      expect(query().get('st') === 'machine-gun,autocannon,,', 'search returns to the edited loadout');
+      expect(await at('.lo-slot.filled').count() === 3, 'a primary and two stratagems stay visible');
+      await tab.goBack();
+      await at('#ss-q').waitFor();
+      expect(await at('#ss-q').inputValue() === 'SS-500', 'no extra picker or search history entry');
       await tab.close();
     }
     expect(!errors.length, errors.join('\n'));

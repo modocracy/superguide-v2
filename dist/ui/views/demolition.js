@@ -58,7 +58,13 @@ const gearIcon = (w, size = 40) => weaponImages[w.id]?.src ? html`<img src="${we
 let root, ctx, renderedBy = null;
 // tacticsOpen: the Tactics fold starts open and keeps the player's choice across structures.
 // restOpen: the fold of stratagems off a structure's list, kept the same way.
-const state = { hitPct: {}, by: 'structure', structure: null, weapon: null, gear: null, mode: null, shieldCleared: false, jammerDisabled: false, queries: { structure: '', weapon: '', gear: '' }, tacticsOpen: true, restOpen: false };
+// Each lookup remembers its own selection. A gear mode can share a name with
+// a stratagem mode even when those two verdicts use different attacks.
+const state = {
+  by: 'structure', structure: null, weapon: null, gear: null,
+  queries: { structure: '', weapon: '', gear: '' }, modes: { weapon: null, gear: null },
+  hitPct: {}, shieldCleared: false, jammerDisabled: false, tacticsOpen: true, restOpen: false,
+};
 
 // --- Text -----------------------------------------------------------------------------
 const OUTCOME = {
@@ -345,7 +351,7 @@ const stratagemHead = weapon => ({ name: weapon.name, icon: weaponIcon(weapon.id
 const gearHead = w => ({ name: displayName(w), icon: gearIcon(w, 44), href: `#/gear/${w.id}`, link: L('장비에서 보기', 'Open in Gear'), source: w.source });
 
 function weaponResults(head, profile) {
-  const mode = profile.modes.find(item => item.id === state.mode) || profile.modes[0];
+  const mode = profile.modes.find(item => item.id === state.modes[state.by]) || profile.modes[0];
   const rows = structures.map(structure => solveDemolition(structure, profile, mode, state));
   // Grouped by verdict, in the order the badges read: demolishes, via health, conditional, blocked by anti-air, unverified, cannot.
   const order = { demolish: 0, health: 1, conditional: 2, antiair: 3, unknown: 4, impractical: 5, blocked: 6 };
@@ -514,8 +520,8 @@ function renderView() {
 
 function syncUrl() {
   const query = state.by === 'structure' ? { s: state.structure, by: state.structure ? null : 'structure' }
-    : state.by === 'gear' ? { g: state.gear, m: state.gear ? state.mode : null, by: state.gear ? null : 'gear' }
-    : { w: state.weapon, m: state.weapon ? state.mode : null, by: state.weapon ? null : 'weapon' };
+    : state.by === 'gear' ? { g: state.gear, m: state.modes.gear, by: state.gear ? null : 'gear' }
+    : { w: state.weapon, m: state.modes.weapon, by: state.weapon ? null : 'weapon' };
   query.q = state.queries[state.by];
   if (state.shieldCleared) query.shield = '1';
   if (state.jammerDisabled) query.jammer = '0';
@@ -542,9 +548,9 @@ export function mount(container, context) {
     if (!target) return;
     if (target.dataset.by) { state.by = target.dataset.by; renderView(); syncUrl(); }
     else if (target.dataset.structure) { state.structure = target.dataset.structure; renderResult(); syncUrl(); scrollToResult(); }
-    else if (target.dataset.weapon) { state.weapon = target.dataset.weapon; state.mode = null; renderResult(); syncUrl(); scrollToResult(); }
-    else if (target.dataset.gear) { state.gear = target.dataset.gear; state.mode = null; renderResult(); syncUrl(); scrollToResult(); }
-    else if (target.dataset.modePick) { state.mode = target.dataset.modePick; renderResult(); syncUrl(); }
+    else if (target.dataset.weapon) { state.weapon = target.dataset.weapon; state.modes.weapon = null; renderResult(); syncUrl(); scrollToResult(); }
+    else if (target.dataset.gear) { state.gear = target.dataset.gear; state.modes.gear = null; renderResult(); syncUrl(); scrollToResult(); }
+    else if (target.dataset.modePick) { state.modes[state.by] = target.dataset.modePick; renderResult(); syncUrl(); }
     else if (target.hasAttribute('data-structure-pictures')) openPictures(structureById.get(state.structure));
     else if (target.dataset.poiPictures) openPictures(null, target.dataset.poiPictures);
   });
@@ -566,9 +572,11 @@ export function update(route) {
   state.by = by;
   state[by] = target;
   state.queries[by] = q.q || '';
-  state.mode = picked?.modes.some(mode => mode.id === q.m) ? q.m : null;
+  const mode = picked?.modes.some(item => item.id === q.m) ? q.m : null;
+  if (by !== 'structure') state.modes[by] = mode;
   state.shieldCleared = q.shield === '1';
   state.jammerDisabled = q.jammer === '0';
+  if (q.m && !mode) syncUrl();
   // A stratagem link from the catalogue without demolition data explains itself.
   if (q.w && !weapon && stratagemById.has(q.w)) ctx.toast(L(`${stratagemById.get(q.w).name}의 철거 자료는 아직 없습니다.`, `No demolition data for ${T(stratagemById.get(q.w).name)} yet.`));
   renderView();

@@ -80,6 +80,7 @@ let onSheetCollapse = null;
 // it and keeps the address the sheet closed with (a pick made in it, like the loadout's, stays). A sheet a route opens,
 // at once or after loading (item details, an armor set, an outpost), already has its entry and pushes none.
 let sheetMark = 0;          // the entry the open sheet pushed, 0 when none
+let sheetParent = '', sheetEdit = '';
 let closingByRoute = false; // the sheet closes because the view changed: its entry stays
 // The caller knows whether there is a route. This works after an async import
 // and in browsers that do not expose the non-standard window.event.
@@ -98,6 +99,8 @@ export function openSheet(content, { wide = false, expanded = false, onClose = n
   if (!sheet.open) {
     closingByRoute = false; // a close the view switch started is over once a sheet opens again
     sheetMark = transient ? Date.now() : 0;
+    sheetParent = location.hash;
+    sheetEdit = '';
     if (sheetMark) history.pushState({ sheetMark }, '');
     sheet.showModal();
   }
@@ -118,7 +121,12 @@ document.addEventListener('click', event => {
   ctx.go(route, { replace: true });
 });
 window.addEventListener('popstate', () => {
-  if (sheet.open && sheetMark && history.state?.sheetMark !== sheetMark) { sheetMark = 0; sheet.close(); }
+  if (!sheet.open || !sheetMark || history.state?.sheetMark === sheetMark) return;
+  // Back can dismiss the picker halfway through filling the four slots. Keep
+  // its edits on the parent entry before hashchange reads the previous list.
+  if (sheetEdit && location.hash === sheetParent) history.replaceState(history.state, '', sheetEdit);
+  sheetMark = 0;
+  sheet.close();
 });
 // The dialog fires 'close' a moment after close(). When a view switch closes the sheet, the next
 // view may already have reopened it with its own handler by then: an event that arrives while the
@@ -178,7 +186,10 @@ export const ctx = {
   replace(route) {
     const hash = formatRoute(route);
     // Keep navigation metadata when a view replaces filters or an open item.
-    if (hash !== location.hash) history.replaceState(history.state, '', hash);
+    if (hash !== location.hash) {
+      if (sheetMark && history.state?.sheetMark === sheetMark) sheetEdit = hash;
+      history.replaceState(history.state, '', hash);
+    }
     current.route = parseRoute(hash);
   },
   get route() { return current.route; },
@@ -364,16 +375,14 @@ function chooseResult(route) {
   if (formatRoute(route) === location.hash) return;
   paletteMark = 0;
   if (sheetMark && sheetMark === history.state?.sheetMark) {
-    // Searching from a picker: remove the search entry, then reuse the picker's.
-    const mark = sheetMark;
+    // Return past both temporary entries. The sheet's popstate handler first
+    // applies any picks to the parent, then Back from the result can restore them.
+    const parent = sheetEdit || sheetParent;
+    onSheetClose = null;
     window.addEventListener('popstate', () => {
-      if (history.state?.sheetMark !== mark) return;
-      sheetMark = 0;
-      onSheetClose = null;
-      closeSheet();
-      ctx.go(route, { replace: true });
+      if (location.hash === parent) ctx.go(route);
     }, { once: true });
-    history.back();
+    history.go(-2);
   } else {
     ctx.go(route, { replace: true });
   }
