@@ -10,6 +10,7 @@ globalThis.location = { href: 'http://localhost/' };
 const { personalWeapons } = await import('../dist/data/personal-weapons.js');
 const { personalProfiles } = await import('../dist/data/personal-profiles.js');
 const { stratagems } = await import('../dist/core/catalog.js');
+const { stratagemIcons } = await import('../dist/data/stratagem-icons.js');
 const { armors } = await import('../dist/data/armor.js');
 const { warbonds } = await import('../dist/data/warbonds.js');
 const { weaponDetail, gearComparison } = await import('../dist/ui/views/gear.js');
@@ -65,7 +66,13 @@ assert.doesNotMatch(String(gearComparison(['liberator', 'frag'].map(id => person
 await visit('arsenal');
 for (const item of stratagems) {
   const options = { demolition: !!profiles[item.id], force: profiles[item.id] };
-  check(item.id, stratagemDetail(item, options));
+  const detail = String(stratagemDetail(item, options));
+  check(item.id, detail);
+  if (item.id === 'reinforcement-pods') {
+    const credit = stratagemIcons[item.id].source;
+    assert.ok(credit && detail.includes(`href="${credit}"`), 'reinforcement pods link to the original icon');
+    assert.ok(detail.includes(english ? '>Icon source<' : '>아이콘 원본<'), 'icon credit label');
+  }
   for (const mode of item.variants || []) {
     check(item.id + '/' + mode.id, stratagemDetail(item, { ...options, variant: mode.id, expandable: true, expanded: true }));
   }
@@ -166,11 +173,18 @@ for (const [index, item] of order.entries()) {
     const target = enemy ? '#/enemy/' + to.slice(6) : '#/demolition?s=' + to;
     assert.ok(detail.includes(`href="${target}"`), target);
   }
-  for (const [v, src, width, height] of item.views) {
+  for (const [v, src, width, height, zoomSrc] of item.views) {
     await asset(src);
     maps.update({ id: item.id, query: { v } });
     assert.ok(detail.includes(`data-op-view="${v}" aria-pressed="true"`));
-    assert.ok(detail.includes(`src="${src}"`) && detail.includes(`width="${width}" height="${height}"`));
+    const picture = detail.match(/data-op-map[^>]*>\s*(<img\b[^>]+>)/)?.[1];
+    assert.ok(picture?.includes(` src="${src}"`) && picture.includes(`width="${width}" height="${height}"`));
+    assert.doesNotMatch(picture, /\bsrcset=/, 'the normal map also loads first on high-density displays');
+    assert.equal(picture.match(/data-zoom-src="([^"]+)"/)?.[1], zoomSrc);
+    if (zoomSrc) {
+      assert.notEqual(zoomSrc, src);
+      await asset(zoomSrc);
+    }
     check(item.id + '/' + v, detail);
   }
 }

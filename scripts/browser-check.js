@@ -33,6 +33,38 @@ async page => {
         await at('#palette[open]').waitFor({ state: 'hidden' });
       };
 
+      // Exercise the optional zoom file even on checkouts with ordinary maps only.
+      // Neither the sample image nor its URL is part of the site.
+      const zoomTest = './assets/outposts/zoom-test.svg';
+      const mapId = 'bug_nature_outpost_stronghold_01';
+      await tab.route('**/data/outposts.js*', async route => {
+        const response = await route.fetch();
+        const sample = `outposts.find(o => o.id === '${mapId}').views.find(v => v[0] === 'se')[4] = '${zoomTest}';`;
+        await route.fulfill({ response, body: await response.text() + '\n' + sample });
+      });
+      let requests = 0;
+      await tab.route('**/assets/outposts/zoom-test.svg', route => {
+        requests++;
+        return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="2800" height="1904"/>' });
+      });
+      await open('outposts/' + mapId, '[data-op-map] img');
+      const map = at('[data-op-map]'), picture = map.locator('img');
+      const normal = await picture.getAttribute('src');
+      await picture.evaluate(img => img.decode());
+      expect(requests === 0 && await picture.getAttribute('data-zoom-src') === zoomTest, 'start with the normal map');
+      await map.press('=');
+      await tab.waitForFunction(src => document.querySelector('[data-op-map] img')?.getAttribute('src') === src, zoomTest);
+      const centered = await picture.evaluate(img => img.style.transform);
+      await map.press('ArrowRight');
+      expect(requests === 1 && centered.includes('scale(1.5)') && await picture.evaluate(img => img.style.transform) !== centered, 'zoom once and pan');
+      await map.press('0');
+      expect(await picture.getAttribute('src') === normal, 'fit restores the ordinary map');
+      await at('[data-op-zoom="in"]').click();
+      expect(await picture.getAttribute('src') === zoomTest && requests === 1, 'reuse the decoded picture');
+      await at('#sheet [data-close]').first().click();
+      await tab.waitForFunction(() => location.hash === '#/outposts' && !document.querySelector('#sheet[open]'));
+      expect(await map.count() === 0, 'release the zoomed map when the sheet closes');
+
       // Same-view search should leave the detail, while Back restores it.
       for (const [route, term, destination] of [
         ['arsenal/epoch', 'Ship modules', '.module-planner'],

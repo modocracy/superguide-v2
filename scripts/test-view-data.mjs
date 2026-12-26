@@ -8,6 +8,8 @@ import { pickerEnemyImages } from '../dist/data/enemy-portraits.js';
 import { renderGallery } from '../dist/data/enemy-render-images.js';
 import { personalWeapons } from '../dist/data/personal-weapons.js';
 import { weaponList } from '../dist/data/weapon-list.js';
+import { stratagemIcons } from '../dist/data/stratagem-icons.js';
+import { stratagemIcons as iconPaths } from '../dist/data/stratagem-icon-paths.js';
 import { superstorePages } from '../dist/data/superstore.js';
 import { storeImages } from '../dist/data/superstore-images.js';
 import { superstoreItems } from '../dist/data/superstore-links.js';
@@ -29,6 +31,10 @@ for (const [file, text] of files) {
 }
 assert.deepEqual(weaponList.map(personalNames), personalWeapons.map(personalNames));
 assert.deepEqual(pairsOf(weaponList), pairsOf(personalWeapons));
+for (const [id, { src, source }] of Object.entries(stratagemIcons)) {
+  assert.equal(iconPaths[id].src, src, id + ': icon path');
+  assert.equal(iconPaths[id].source, source, id + ': icon credit');
+}
 for (const { id } of enemies) {
   assert.equal(Boolean(pickerEnemyImages[id]?.gallery), Boolean(renderGallery[id]?.length), id + ': gallery control');
 }
